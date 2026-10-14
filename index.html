@@ -6,7 +6,7 @@
   <title>谭加奇 · 作品集</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
   <meta name="description" content="谭加奇 · UX 设计师 / AI 产品方向 · 天津大学 2027届" />
-  <link rel="stylesheet" href="css/global.css?v=20261007-logo-easter-egg-v1" />
+  <link rel="stylesheet" href="css/global.css?v=20261014-app-store-link" />
   <link rel="stylesheet" href="css/board.css?v=20261006-sticker-forge-logo-peel-v2" />
   <link rel="stylesheet" href="css/pages.css?v=20261005-icons-spacing" />
   <!-- Preload critical assets in parallel with the HTML parse so the
@@ -304,7 +304,10 @@
       const sticker = d.sticker
         ? `<img class="dp-intro-sticker" src="${d.sticker}" alt="" aria-hidden="true" decoding="async" />`
         : '';
-      const intro = `<header class="dp-intro">${sticker}<p class="dp-kicker">${d.organization || ''} · ${d.subtitle || ''}</p><h1>${d.name}</h1><p>${d.description || ''}</p></header>`;
+      const appStoreLink = d.appStoreUrl
+        ? `<a class="dp-appstore-link" href="${d.appStoreUrl}" target="_blank" rel="noopener noreferrer">去 App Store 下载体验</a> letrove`
+        : '';
+      const intro = `<header class="dp-intro">${sticker}<p class="dp-kicker">${d.organization || ''} · ${d.subtitle || ''}</p><h1>${d.name}</h1>${appStoreLink}<p>${d.description || ''}</p></header>`;
       const demo = hasDemo
         ? `<section class="dp-demo${isPhone ? ' dp-demo-phone' : ''}">
              <iframe src="${d.demoUrl}" title="${d.name}"

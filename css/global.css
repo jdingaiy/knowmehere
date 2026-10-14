@@ -325,6 +325,17 @@ body.modal-open .modal-close-btn { opacity: 1; pointer-events: auto; }
   line-height: 1.12;
   letter-spacing: -.04em;
 }
+.dp-appstore-link {
+  display: inline-block;
+  margin: -7px 0 18px;
+  color: var(--accent);
+  font-size: 13px;
+  line-height: 1.6;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent) 38%, transparent);
+  text-underline-offset: 3px;
+}
+.dp-appstore-link:hover { text-decoration-color: currentColor; }
 .dp-intro > p:last-child {
   max-width: 720px;
   margin: 0;

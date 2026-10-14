@@ -14,6 +14,7 @@ const STICKERS_DATA = [
     name: '生活印诗机',
     subtitle: 'vibe',
     organization: '个人',
+    appStoreUrl: 'https://apps.apple.com/us/app/letrove/id6806221573?l=zh-Hans-CN',
     sticker: 'assets/stickers/shenghuoyin.PNG',
     tags: ['AIGC', '24H 黑客松', 'Top 15', '小红书'],
     description: '从现实生活中收集文字碎片进行创作的 AI 拼字产品。用手机拍摄招牌、包装、路牌中的字母，OCR 识别后沉淀为个人"生活字母库"，再由 AI 根据情绪关键词生成短诗。',
