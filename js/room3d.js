@@ -20,6 +20,8 @@ import {
 const gsap = window.gsap;
 const reducedMotion = () => window.__motionReduced?.() ?? false;
 const stickerTimeUniform = { value: 0 };
+const SWEEP_SECONDS = 0.32;
+let hoveredSticker = null;
 
 const CFG = {
   poleRadius: 4.2,
@@ -50,8 +52,6 @@ let cameraAngle = 0;   // camera orbit angle around the Y axis (radians)
 // projected into a short, velocity-led glide instead of stopping abruptly.
 const ORBIT_TURNS_PER_VIEW = 0.62;
 const ORBIT_TOUCH_TURNS_PER_VIEW = 0.72;
-const PAN_GAIN_MOUSE = 0.018;
-const PAN_GAIN_TOUCH = 0.032;
 const INERTIA_DECAY_SECONDS = 0.24;
 const INERTIA_GLIDE_SECONDS = 0.72;
 const MAX_ORBIT_THROW = Math.PI * 0.42;
@@ -60,7 +60,9 @@ const MAX_PAN_THROW = 1.45;
 // Picks the shorter rotation direction. Returns a promise.
 let _rotAnim = null;
 let _inertiaAnim = null;
+let panTarget = null, panTime = 0;
 function killCameraInertia() {
+  panTarget = null;
   _inertiaAnim?.kill();
   _inertiaAnim = null;
 }
@@ -101,6 +103,43 @@ function tweenViewY(target, ms) {
     onComplete: () => { _yAnim = null; },
   });
   return _yAnim;
+}
+
+// At the pole's front surface, one CSS pixel of scroll moves the artwork
+// by one CSS pixel. This also accounts for the camera pulling back on phones.
+function unitsPerPixel() {
+  const depth = Math.hypot(camera.position.x, camera.position.z) - CFG.poleRadius;
+  return 2 * depth * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, container.clientHeight);
+}
+function stopCameraMotion() {
+  killCameraInertia();
+  _rotAnim?.kill(); _rotAnim = null;
+  _yAnim?.kill(); _yAnim = null;
+}
+export function panPole(pixels) {
+  if (isPoleBusy() || isPaused || !Number.isFinite(pixels) || !pixels) return;
+  // Discard any unfinished travel on reversal, including an explicit
+  // navigation tween. Never quantize the delta to a project or an angle.
+  if (panTarget === null || (panTarget - viewY) * pixels > 0) {
+    stopCameraMotion();
+    panTarget = viewY;
+    panTime = performance.now();
+  }
+  panTarget = clamp(panTarget - pixels * unitsPerPixel(), -CFG.viewYRange, CFG.viewYRange);
+  if (reducedMotion()) {
+    viewY = panTarget;
+    panTarget = null;
+  }
+}
+function stepPan(now) {
+  if (panTarget === null) return;
+  const elapsed = Math.max(0, now - panTime);
+  panTime = now;
+  viewY += (panTarget - viewY) * (1 - Math.exp(-elapsed / 42));
+  if (Math.abs(panTarget - viewY) < .001 || reducedMotion()) {
+    viewY = panTarget;
+    panTarget = null;
+  }
 }
 let stickers = [];
 let dragging = null, dragMoved = false, downPos = { x: 0, y: 0 };
@@ -304,6 +343,8 @@ const stickerFrag = `
   uniform float appear;
   uniform float reflectStrength;
   uniform float stickerOpacity;
+  uniform float sweepStart;
+  uniform float sweepVertical;
   varying vec2 vUv;
   varying vec3 vWorldPos;
   varying vec3 vWorldNormal;
@@ -355,6 +396,20 @@ const stickerFrag = `
       float sheen = clamp(specular * 0.90 + filmBand * 0.58 + fineGlint * 0.18 + fresnel * 0.22, 0.0, 0.92);
       vec3 filmColor = mix(vec3(1.0, 0.975, 0.93), vec3(0.86, 0.94, 1.0), 0.42 + 0.18 * sin(time * 0.35));
       c.rgb = mix(c.rgb, filmColor, sheen * reflectStrength);
+      // Match Sticker Forge's iridescent entrance sweep on the existing
+      // curved sheet, without its scale spring or a second rendering layer.
+      float sweep = (time - sweepStart) / ${SWEEP_SECONDS.toFixed(3)};
+      if (sweep >= 0.0 && sweep < 1.0) {
+        float coord = mix(uv.x, 1.0 - uv.y, sweepVertical);
+        float offset = coord - mix(-0.3, 1.3, sweep);
+        float core = 1.0 - smoothstep(0.0, 0.04, abs(offset));
+        float halo = 1.0 - smoothstep(0.04, 0.30, abs(offset));
+        vec3 tint = 0.58 + 0.42 * cos(6.2831853 *
+          (offset * 3.6 + sweep * 1.7 + vec3(0.0, 0.33, 0.67)));
+        vec3 base = pow(max(c.rgb, vec3(0.0)), vec3(2.2));
+        vec3 lit = mix(base, tint * 1.18, halo * 0.46) + tint * (core * 0.62 + halo * 0.16);
+        c.rgb = pow(lit, vec3(1.0 / 2.2));
+      }
     }
     // Curled triangles reveal a warm, subtly fibrous paper back.
     if (!gl_FrontFacing) {
@@ -502,11 +557,10 @@ function baseCam() {
   const dist = clamp(fit, CFG.camZDefault, farthest);
   viewY = clamp(viewY, -CFG.viewYRange, CFG.viewYRange);
 
-  // The last project is at -7.8. Signal arrival once, rather than driving
-  // opacity with the fastest stretch of the camera's easing curve.
-  const remaining = viewY + CFG.viewYRange - .2;
+  // The edge belongs to the pole, independent of where stickers were placed.
+  const remaining = viewY + CFG.viewYRange;
   // A few pixels of finger jitter shouldn't retrigger the fade.
-  const bottom = remaining <= (atLowerEdge ? .16 : .05);
+  const bottom = remaining <= (atLowerEdge ? .065 : .002);
   if (bottom !== atLowerEdge) {
     atLowerEdge = bottom;
     window.dispatchEvent(new CustomEvent('room:bottom', { detail: bottom }));
@@ -750,6 +804,8 @@ export function addStickers(list) {
         lightMapOffset: { value: new THREE.Vector2(0, 0) },
         lightMapIntensity: { value: 1.45 },
         time: stickerTimeUniform,
+        sweepStart: { value: -1 },
+        sweepVertical: { value: 0 },
         appear: { value: revealed ? 1 : 0 },
         reflectStrength: { value: 0.72 },
         stickerOpacity: { value: 1.0 },
@@ -792,7 +848,7 @@ export function addStickers(list) {
   // Aim the camera at whichever side of the pole has the most stickers, so
   // the first paint never lands on an empty back. During the intro the camera
   // starts slightly rotated away / lower and tweens to this pose on reveal.
-  const best = densestPose();
+  const best = !revealed && densestPose();
   if (best) {
     // Keep the existing camera-selection behavior; only sticker start
     // coordinates are authored in defaultLayout below. Start visibly away
@@ -1092,7 +1148,7 @@ function bindEvents() {
     if (document.hidden && (dragging || rotating)) onUp({}, true);
   });
   window.addEventListener('resize', onResize);
-  el.addEventListener('pointerleave', () => { el.style.cursor = ''; });
+  el.addEventListener('pointerleave', () => { hoveredSticker = null; el.style.cursor = ''; });
   // The page owns wheel navigation across the pole, the progress marks and the index.
 }
 function setPointer(e) {
@@ -1139,61 +1195,65 @@ function onDown(e) {
   // ending event. A new gesture must never inherit a curled sticker state.
   if (dragging || rotating) onUp(e, true);
   // A direct gesture interrupts the previous camera movement.
-  killCameraInertia();
-  if (_rotAnim) { _rotAnim.kill(); _rotAnim = null; }
-  if (_yAnim) { _yAnim.kill(); _yAnim = null; }
+  stopCameraMotion();
   setPointer(e);
   raycaster.setFromCamera(pointer, camera);
   const picked = pickStickerByAlpha();
   downPos = { x: e.clientX, y: e.clientY };
   try { renderer.domElement.setPointerCapture(e.pointerId); } catch (err) {}
-  if (picked) {
-    dragging = picked;
-    // Initial illustration ordering is intentionally bottom-weighted, but any
-    // direct drag promotes the picked sticker into the shared foreground stack.
-    promoteSticker(dragging);
-    dragging._touch = (e.pointerType === 'touch');
-    dragging._targetTheta = picked.theta;
-    dragging._targetY = picked.y;
-    dragging.peel = 0;
-    dragging._targetPeel = 0;
-    dragging.detached = false;
-    dragging.peelEdge = null;
-    const surfaceHit = raycaster.intersectObject(pole, false)[0];
-    const hitTheta = surfaceHit ? Math.atan2(surfaceHit.point.x, surfaceHit.point.z) : picked.theta;
-    dragging._grabThetaOffset = shortestAngleDelta(picked.theta, hitTheta);
-    dragging._grabYOffset = surfaceHit ? picked.y - surfaceHit.point.y : 0;
-    gsap.killTweensOf(dragging, 'lift,peel,peelTension');
-    dragging.peelTension = 0;
-    const pressed = dragging;
-    gsap.to(pressed, {
-      lift: REST_LIFT,
-      peel: 0,
-      duration: reducedMotion() ? 0 : 0.13,
-      ease: 'power2.out',
-      overwrite: 'auto',
-      // Capture this entry. Referencing the mutable global `dragging` here
-      // can rebuild the wrong sticker after a cancelled gesture.
-      onUpdate: () => rebuild(pressed),
-    });
-    dragMoved = false;
-    return;
-  }
-  // empty space (or click landed on the pole / back-side sticker) -> spin & pan
+  const touch = e.pointerType === 'touch';
+  if (picked && !touch) return beginStickerDrag(picked, false);
+
+  // A touch may be a tap, a vertical swipe across the sticker, or a drag.
+  // Wait for direction before moving or bringing any artwork forward.
+  const now = performance.now();
   rotateMoved = false;
   rotating = {
+    candidate: picked,
+    vertical: false,
     startX: e.clientX,
     startY: e.clientY,
     lastX: e.clientX,
     lastY: e.clientY,
-    lastAt: performance.now(),
+    lastAt: now,
     velocityAngle: 0,
     velocityY: 0,
     baseRot: cameraAngle,
     baseY: viewY,
     startedAtBottom: atLowerEdge,
-    touch: (e.pointerType === 'touch'),
+    touch,
   };
+}
+function beginStickerDrag(picked, touch) {
+  dragging = picked;
+  // Initial illustration ordering is intentionally bottom-weighted, but any
+  // direct drag promotes the picked sticker into the shared foreground stack.
+  promoteSticker(dragging);
+  dragging._touch = touch;
+  dragging._targetTheta = picked.theta;
+  dragging._targetY = picked.y;
+  dragging.peel = 0;
+  dragging._targetPeel = 0;
+  dragging.detached = false;
+  dragging.peelEdge = null;
+  const surfaceHit = raycaster.intersectObject(pole, false)[0];
+  const hitTheta = surfaceHit ? Math.atan2(surfaceHit.point.x, surfaceHit.point.z) : picked.theta;
+  dragging._grabThetaOffset = shortestAngleDelta(picked.theta, hitTheta);
+  dragging._grabYOffset = surfaceHit ? picked.y - surfaceHit.point.y : 0;
+  gsap.killTweensOf(dragging, 'lift,peel,peelTension');
+  dragging.peelTension = 0;
+  const pressed = dragging;
+  gsap.to(pressed, {
+    lift: REST_LIFT,
+    peel: 0,
+    duration: reducedMotion() ? 0 : 0.13,
+    ease: 'power2.out',
+    overwrite: 'auto',
+    // Capture this entry. Referencing the mutable global `dragging` here
+    // can rebuild the wrong sticker after a cancelled gesture.
+    onUpdate: () => rebuild(pressed),
+  });
+  dragMoved = false;
 }
 function onMove(e) {
   if (!interactionsReady) return;
@@ -1202,27 +1262,48 @@ function onMove(e) {
     onUp(e, true);
     return;
   }
-  // Hover gives a cursor cue only. A pointer crossing a sticker must never
-  // promote it, move the camera, or start the peel renderer.
+  // Each sticker owns its start time. Leaving or hovering another sticker
+  // never cancels a sweep already in flight.
   if (!rotating && !dragging) {
     if (e.pointerType === 'touch' || peeledStickerForDetail) return;
     setPointer(e);
     raycaster.setFromCamera(pointer, camera);
-    renderer.domElement.style.cursor = pickStickerByAlpha() ? 'pointer' : '';
+    const picked = pickStickerByAlpha();
+    renderer.domElement.style.cursor = picked ? 'pointer' : '';
+    if (picked === hoveredSticker) return;
+    hoveredSticker = picked;
+    if (picked && !reducedMotion()) {
+      const uniforms = picked.mesh.material.uniforms;
+      const now = performance.now() * .001;
+      if (now - uniforms.sweepStart.value >= SWEEP_SECONDS) {
+        uniforms.sweepVertical.value = picked.aspect < 1 ? 1 : 0;
+        uniforms.sweepStart.value = now;
+      }
+    }
     return;
+  }
+  if (rotating && !rotateMoved) {
+    const dx = e.clientX - rotating.startX;
+    const dy = e.clientY - rotating.startY;
+    if (Math.hypot(dx, dy) <= (rotating.candidate ? CLICK_SLOP_PX : 5)) return;
+    rotateMoved = true;
+    rotating.vertical = Math.abs(dy) > Math.abs(dx) * 1.25;
+    const picked = rotating.candidate;
+    rotating.candidate = null;
+    // Drag sideways or hold first to reposition a sticker in any direction.
+    if (picked && (!rotating.vertical || performance.now() - rotating.lastAt >= 250)) {
+      rotating = null;
+      beginStickerDrag(picked, true);
+    }
   }
   if (rotating) {
     const now = performance.now();
     const dx = e.clientX - rotating.startX;
     const dy = e.clientY - rotating.startY;
-    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) rotateMoved = true;
     const turns = rotating.touch ? ORBIT_TOUCH_TURNS_PER_VIEW : ORBIT_TURNS_PER_VIEW;
-    const anglePerPx = -(Math.PI * 2 * turns) / Math.max(1, window.innerWidth);
+    const anglePerPx = rotating.vertical ? 0 : -(Math.PI * 2 * turns) / Math.max(1, window.innerWidth);
     cameraAngle = rotating.baseRot + dx * anglePerPx;
-    // Vertical pan works for both mouse and touch — baseCam() clamps viewY
-    // to the pan range. Touch keeps a little more gain because finger travel
-    // is shorter than mouse travel.
-    const gain = rotating.touch ? PAN_GAIN_TOUCH : PAN_GAIN_MOUSE;
+    const gain = unitsPerPixel();
     viewY = clamp(rotating.baseY + dy * gain, -CFG.viewYRange, CFG.viewYRange);
 
     // Low-pass recent pointer speed so noisy events do not create a wild
@@ -1268,10 +1349,14 @@ function onUp(e = {}, cancelled = false) {
     const wasTap = !cancelled && !rotateMoved;
     const release = rotating;
     rotating = null;
-    // Only a new upright swipe on blank space may leave the bottom of the pole.
-    // Sticker dragging and sideways orbiting never trigger the page change.
+    if (wasTap && release.candidate) {
+      promoteSticker(release.candidate);
+      animateStickerPeelToDetail(release.candidate);
+      return;
+    }
+    // Reaching the end and leaving it are always separate gestures.
     const up = release.startY - e.clientY;
-    if (!cancelled && release.startedAtBottom && up > 50 &&
+    if (!cancelled && release.vertical && release.startedAtBottom && up > 50 &&
         up > 1.4 * Math.abs(e.clientX - release.startX)) {
       window.dispatchEvent(new CustomEvent('room:openindex'));
       return;
@@ -1313,13 +1398,8 @@ function onUp(e = {}, cancelled = false) {
         });
       }
     }
-    // Double-tap on empty space -> spin and pan to the densest sticker cluster.
-    if (wasTap) {
-      if (release.touch) {
-        const direction = downPos.y < window.innerHeight * 0.5 ? -1 : 1;
-        window.dispatchEvent(new CustomEvent('room:projectstep', { detail: direction }));
-        return;
-      }
+    // Only a deliberate desktop double-click recenters the pole.
+    if (wasTap && !release.touch) {
       const now = performance.now();
       if (now - lastTapAt < 350) {
         lastTapAt = 0;
@@ -1693,15 +1773,14 @@ export function focusProject(id) {
 export function captureIndexPose() {
   if (!interactionsReady || dragging || rotating || peeledStickerForDetail) return null;
   renderer.domElement.style.cursor = '';
-  killCameraInertia();
-  _rotAnim?.kill(); _rotAnim = null;
-  _yAnim?.kill(); _yAnim = null;
+  stopCameraMotion();
   if (stickerForgeEntry || stickerForgeHost) hideStickerForge();
   pause();
   baseCam();
   camera.updateMatrixWorld();
   const frames = new Map(), hidden = [];
   const w = container.clientWidth, h = container.clientHeight;
+  let nearest, bestDistance = Infinity;
   for (const entry of stickers) {
     if (entry.data.kind === 'illustration-ip' || !entry.mesh.visible) continue;
     if (Math.abs(shortestAngleDelta(entry.theta, cameraAngle)) > 1.12) continue;
@@ -1713,6 +1792,11 @@ export function captureIndexPose() {
     const top = forgeProject(theta, y, 0, half, lift);
     const base = forgeProject(theta, y, 0, -half, lift);
     if (base.y < 0 || top.y > h || left.x > w || right.x < 0) continue;
+    const distance = Math.hypot(center.x - w/2, center.y - h/2);
+    if (distance < bestDistance) {
+      nearest = entry.data.id;
+      bestDistance = distance;
+    }
     frames.set(entry.data.id, {
       ...center, width: Math.max(1,right.x-left.x), height: Math.max(1,base.y-top.y)
     });
@@ -1721,15 +1805,10 @@ export function captureIndexPose() {
     }
   }
   renderOnce();
-  return { frames, restore() {
+  return { frames, nearest, restore() {
     for (const mesh of hidden) mesh.visible = true;
     renderOnce();
   }};
-}
-export function reachPoleEnd() {
-  // Ignore wheel inertia while the camera is already travelling down.
-  if (isPoleBusy() || atLowerEdge || (_yAnim && _yAnim.progress() < 1)) return;
-  tweenViewY(-CFG.viewYRange, 420);
 }
 export function isPoleBusy() { return !!(dragging || rotating || peeledStickerForDetail || !interactionsReady); }
 
@@ -1748,7 +1827,9 @@ function animate() {
 
   // One shared time uniform drives every laminate highlight. Pausing the
   // room also pauses the sheen; reduced-motion keeps it view-dependent only.
-  stickerTimeUniform.value = reducedMotion() ? 0 : performance.now() * 0.001;
+  const now = performance.now();
+  stickerTimeUniform.value = reducedMotion() ? 0 : now * 0.001;
+  stepPan(now);
 
   syncFlatToView();
   stepAppears();
@@ -1756,7 +1837,7 @@ function animate() {
   baseCam();
   renderer.render(scene, camera);
 }
-export function pause()  { isPaused = true; }
+export function pause()  { isPaused = true; panTarget = null; hoveredSticker = null; }
 export function resume() {
   if (!isPaused) return;
   isPaused = false;

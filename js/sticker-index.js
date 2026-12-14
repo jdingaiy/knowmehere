@@ -51,7 +51,6 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
   });
 
   const bridge = createStickerBridge(panel, board, row, buttons);
-  const atEnd = () => bottom || (!window.__room?.reachPoleEnd && current() === last);
   function updateArrows() {
     prev.disabled = row.scrollLeft <= 1;
     next.disabled = row.scrollLeft >= row.scrollWidth - row.clientWidth - 1;
@@ -59,7 +58,7 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
   function updateEnd() {
     // Leave the feather attached to the scene through both directions of
     // the transition. Only the little text cue belongs to the active page.
-    const edge = last >= 0 && atEnd();
+    const edge = last >= 0 && bottom;
     board.classList.toggle('is-at-end', edge);
     enter.disabled = active || !edge;
   }
@@ -78,7 +77,7 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     const duration = instant || reduceMotion() || onlyIndex ? 0 : value ? 720 : 540;
     const canMeasure = typeof board.animate === 'function' && !!panel.getBoundingClientRect;
     const pose = duration && canMeasure ? room?.captureIndexPose?.() : null;
-    const anchor = projects[bottom ? last : current()]?.id;
+    const anchor = bottom ? projects[last]?.id : pose?.nearest || projects[current()]?.id;
     const moveFocus = (value ? board : page).contains?.(document.activeElement);
     active = value;
     transitionUntil = performance.now() + (pose ? duration : 175);
@@ -123,21 +122,8 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     if (!blocked() && !active) showIndex();
   });
 
-  function advance(delta, canLeave = true) {
-    if (last < 0 || blocked() || active || bridge.busy) return;
-    if (delta > 0 && atEnd()) {
-      if (canLeave) showIndex();
-      return;
-    }
-    if (delta > 0 && current() === last) return window.__room?.reachPoleEnd?.();
-    const from = bottom && delta < 0 ? last : current();
-    const target = Math.max(0, Math.min(last, from + delta));
-    if (target !== current() || bottom) step(target);
-  }
-  window.addEventListener('room:projectstep', e => advance(e.detail));
-
-  // Lock the axis and edge at the start of a gesture. A trackpad's inertial
-  // tail must never turn a project step into a page change or reverse it.
+  // Only a fresh gesture that *starts* at the physical stop may leave the
+  // pole. A reversal always moves the camera, even within one trackpad burst.
   function wheel(e) {
     if (e.ctrlKey || e.metaKey || blocked() || document.querySelector('.room-loader')) return;
     if (!e.deltaX && !e.deltaY) return;
@@ -150,8 +136,8 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     const unit = e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? innerHeight : 1;
     if (!burst || now - burst.time > 175) {
       burst = {
-        time:now, x:isX, pixels:0, used:0, sign:Math.sign(isX ? dx : dy),
-        locked:bridge.busy || now < transitionUntil, atEnd:atEnd()
+        time:now, x:isX, pixels:0, sign:Math.sign(isX ? dx : dy),
+        locked:bridge.busy || now < transitionUntil, atEnd:bottom && dy > 0
       };
     }
     burst.time = now;
@@ -160,22 +146,22 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
       if (active) row.scrollLeft += dx*unit;
       return;
     }
-    if (!dy || Math.sign(dy) !== burst.sign || Math.abs(dx) > Math.abs(dy)) return;
-    burst.pixels += Math.abs(dy*unit);
+    if (!dy || isX) return;
+    const pixels = dy * unit;
     if (active) {
-      if (burst.sign < 0 && burst.pixels >= 50 && !onlyIndex) showPole();
+      if (burst.sign < 0 && pixels < 0 && !onlyIndex) {
+        burst.pixels -= pixels;
+        if (burst.pixels >= 50) showPole();
+      }
       return;
     }
-    if (burst.atEnd && burst.sign > 0) {
+    if (burst.atEnd && bottom && pixels > 0) {
+      burst.pixels += pixels;
       if (burst.pixels >= 45) showIndex();
       return;
     }
-    const count = Math.floor((burst.pixels + 60) / 100);
-    if (count > burst.used) {
-      const move = Math.min(3, count - burst.used);
-      burst.used = count;
-      advance(burst.sign * move, false);
-    }
+    burst.atEnd = false;
+    window.__room?.panPole(pixels);
   }
   document.addEventListener('wheel', wheel, { passive: false });
 
@@ -258,10 +244,19 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
         buttons[target].focus({ preventScroll: true });
         buttons[target].scrollIntoView({ inline: 'center', block: 'nearest', behavior: motion() });
       }
-    } else if (dir) {
+    } else if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown'].includes(e.key)) {
       e.preventDefault();
-      advance(dir, !e.repeat);
-    } else if (e.key === 'PageDown' || e.key === 'End') {
+      const down = e.key.endsWith('Down');
+      if (down && bottom) {
+        if (!e.repeat) showIndex();
+      } else {
+        const distance = e.key.startsWith('Page') ? innerHeight * .78 : Math.min(96, innerHeight * .12);
+        window.__room?.panPole(down ? distance : -distance);
+      }
+    } else if (dir && last >= 0) {
+      e.preventDefault();
+      step(Math.max(0, Math.min(last, current() + dir)));
+    } else if (e.key === 'End') {
       e.preventDefault();
       if (!e.repeat) showIndex();
     }

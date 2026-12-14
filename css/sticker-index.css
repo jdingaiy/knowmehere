@@ -57,15 +57,14 @@
   position: absolute;
   inset: auto 0 0;
   z-index: 2;
-  height: calc(clamp(144px, 27%, 292px) + env(safe-area-inset-bottom, 0px));
+  height: calc(clamp(96px, 15%, 158px) + env(safe-area-inset-bottom, 0px));
   pointer-events: none;
   opacity: 0;
-  transform: translateY(16%);
   -webkit-mask-image: var(--feather);
   mask-image: var(--feather);
   -webkit-backdrop-filter: blur(var(--softness));
   backdrop-filter: blur(var(--softness));
-  transition: opacity 220ms ease-out, transform 280ms ease-out;
+  transition: opacity 220ms ease-out;
 }
 .room-canvas::before {
   --softness: 1.8px;
@@ -84,19 +83,17 @@
 .board-page.is-at-end .room-canvas::before,
 .board-page.is-at-end .room-canvas::after {
   opacity: 1;
-  transform: translateY(0);
-  transition: opacity 520ms cubic-bezier(.33, 0, .22, 1),
-              transform 620ms cubic-bezier(.2, .5, .25, 1);
+  transition: opacity 480ms ease-in-out;
 }
 .index-enter {
   position: absolute;
   z-index: 6;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(clamp(6px, 1.4vh, 16px) + env(safe-area-inset-bottom, 0px));
+  bottom: calc(clamp(0px, .55vh, 6px) + env(safe-area-inset-bottom, 0px));
   min-height: 44px;
   padding-inline: 12px;
-  color: #65645f;
+  color: #53524e;
   font: 400 12px/1.5 var(--font);
   letter-spacing: .14em;
   white-space: nowrap;
