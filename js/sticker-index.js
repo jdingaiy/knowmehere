@@ -57,7 +57,11 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     next.disabled = row.scrollLeft >= row.scrollWidth - row.clientWidth - 1;
   }
   function updateEnd() {
-    enter.hidden = active || last < 0 || !atEnd();
+    // Leave the feather attached to the scene through both directions of
+    // the transition. Only the little text cue belongs to the active page.
+    const edge = last >= 0 && atEnd();
+    board.classList.toggle('is-at-end', edge);
+    enter.disabled = active || !edge;
   }
   function suspend() {
     bridge.finish();
@@ -94,7 +98,7 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
         onChange(false);
         if (!blocked()) room?.resume();
       }
-      if (moveFocus) (active ? back : enter.hidden ? null : enter)?.focus({preventScroll:true});
+      if (moveFocus) (active ? back : enter.disabled ? null : enter)?.focus({preventScroll:true});
       updateArrows();
     };
     if (pose) bridge.run(active, pose, anchor, duration, settle);

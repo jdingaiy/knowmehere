@@ -491,7 +491,6 @@ function setupEnvironment() {
 }
 
 let atLowerEdge = false;
-let edgeReveal = 0;
 function baseCam() {
   const w = Math.max(1, container.clientWidth);
   const halfTan = Math.tan(camera.fov * Math.PI / 360);
@@ -503,16 +502,11 @@ function baseCam() {
   const dist = clamp(fit, CFG.camZDefault, farthest);
   viewY = clamp(viewY, -CFG.viewYRange, CFG.viewYRange);
 
-  // The last project is at -7.8. The feather follows the actual camera,
-  // so reversing a drag also reverses the fade without a second animation.
+  // The last project is at -7.8. Signal arrival once, rather than driving
+  // opacity with the fastest stretch of the camera's easing curve.
   const remaining = viewY + CFG.viewYRange - .2;
-  const bottom = remaining <= .05;
-  const t = clamp(1 - (remaining - .05) / 1.45, 0, 1);
-  const opacity = Math.round(t * t * (3 - 2 * t) * 100) / 100;
-  if (opacity !== edgeReveal) {
-    edgeReveal = opacity;
-    container.style.setProperty('--edge-reveal', String(opacity));
-  }
+  // A few pixels of finger jitter shouldn't retrigger the fade.
+  const bottom = remaining <= (atLowerEdge ? .16 : .05);
   if (bottom !== atLowerEdge) {
     atLowerEdge = bottom;
     window.dispatchEvent(new CustomEvent('room:bottom', { detail: bottom }));
@@ -1733,7 +1727,9 @@ export function captureIndexPose() {
   }};
 }
 export function reachPoleEnd() {
-  if (!isPoleBusy()) tweenViewY(-CFG.viewYRange, 420);
+  // Ignore wheel inertia while the camera is already travelling down.
+  if (isPoleBusy() || atLowerEdge || (_yAnim && _yAnim.progress() < 1)) return;
+  tweenViewY(-CFG.viewYRange, 420);
 }
 export function isPoleBusy() { return !!(dragging || rotating || peeledStickerForDetail || !interactionsReady); }
 

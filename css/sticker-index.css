@@ -20,7 +20,7 @@
 .app-panel-works.show-index:not(.is-bridging) .sticker-index { visibility:visible; }
 .app-panel-works.is-bridging .board-page,
 .app-panel-works.is-bridging .sticker-index { pointer-events:none; }
-.app-panel-works.is-bridging .index-enter:not([hidden]) { animation:none; opacity:0; }
+.app-panel-works.is-bridging .index-enter { opacity: 0; pointer-events: none; }
 .bridge-sheets {
   position:absolute;
   inset:0;
@@ -48,23 +48,45 @@
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-.index-enter[hidden], .sticker-index [hidden] { display: none !important; }
-/* Fade the bottom of the scene into paper as the camera approaches the stop.
-   The veil never receives a drag, and the peel canvas stays above it. */
+.sticker-index [hidden] { display: none !important; }
+/* Two soft masks gradually take detail out of the scene. Keep the brighter
+   paper near the bottom and the interactive peel layer above both masks. */
+.room-canvas::before,
 .room-canvas::after {
   content: "";
   position: absolute;
   inset: auto 0 0;
   z-index: 2;
-  height: calc(clamp(104px, 19vh, 186px) + env(safe-area-inset-bottom, 0px));
+  height: calc(clamp(144px, 27%, 292px) + env(safe-area-inset-bottom, 0px));
   pointer-events: none;
-  opacity: var(--edge-reveal, 0);
-  background: linear-gradient(to bottom, transparent, rgb(255 255 255 / .18) 26%,
-    rgb(255 255 255 / .77) 58%, rgb(255 255 255 / .97) 82%, white);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 58%);
-  mask-image: linear-gradient(to bottom, transparent, #000 58%);
+  opacity: 0;
+  transform: translateY(16%);
+  -webkit-mask-image: var(--feather);
+  mask-image: var(--feather);
+  -webkit-backdrop-filter: blur(var(--softness));
+  backdrop-filter: blur(var(--softness));
+  transition: opacity 220ms ease-out, transform 280ms ease-out;
+}
+.room-canvas::before {
+  --softness: 1.8px;
+  --feather: linear-gradient(to bottom, transparent, rgb(0 0 0 / .045) 16%,
+    rgb(0 0 0 / .19) 33%, rgb(0 0 0 / .5) 53%, rgb(0 0 0 / .87) 75%, black);
+}
+.room-canvas::after {
+  z-index: 3;
+  --softness: 5px;
+  --feather: linear-gradient(to bottom, transparent 12%, rgb(0 0 0 / .05) 26%,
+    rgb(0 0 0 / .26) 43%, rgb(0 0 0 / .66) 60%, rgb(0 0 0 / .95) 76%, black 90%);
+  background: linear-gradient(to bottom, transparent 10%, rgb(250 250 248 / .1) 30%,
+    rgb(250 250 248 / .31) 49%, rgb(250 250 248 / .63) 66%,
+    rgb(250 250 248 / .90) 82%, var(--off) 99%);
+}
+.board-page.is-at-end .room-canvas::before,
+.board-page.is-at-end .room-canvas::after {
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 520ms cubic-bezier(.33, 0, .22, 1),
+              transform 620ms cubic-bezier(.2, .5, .25, 1);
 }
 .index-enter {
   position: absolute;
@@ -78,11 +100,20 @@
   font: 400 12px/1.5 var(--font);
   letter-spacing: .14em;
   white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+  transition: opacity 130ms ease-out, visibility 0s linear 130ms;
+}
+.index-enter:enabled {
+  opacity: 1;
+  pointer-events: auto;
+  visibility: visible;
+  transition: opacity 280ms ease-out 210ms, visibility 0s linear 210ms;
 }
 .index-enter:focus-visible { outline: 1px solid currentColor; outline-offset: -4px; }
-@media (prefers-reduced-motion: no-preference) {
-  .index-enter:not([hidden]) { animation: index-invite .28s ease-out both; }
-  @keyframes index-invite { from {opacity:0} to {opacity:1} }
+@media (prefers-reduced-motion: reduce) {
+  .room-canvas::before, .room-canvas::after, .index-enter { transition: none !important; }
 }
 .index-row {
   position: relative;
