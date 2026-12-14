@@ -1,0 +1,244 @@
+/* The pole and index share a viewport. All shell navigation stays put. */
+.app-track, .app-panel, .board-page { height: 100dvh; }
+.app-panel-works { overflow: hidden; background:var(--off); }
+.app-panel-works .board-page { height:100%; }
+.app-panel-works.show-index:not(.is-bridging) .board-page { visibility:hidden; }
+.sticker-index {
+  --tile: clamp(154px, 17.2vw, 286px);
+  --fade: clamp(68px, 11vw, 210px);
+  position:absolute;
+  inset:0;
+  z-index:8;
+  display:grid;
+  align-items:center;
+  background:var(--off);
+  visibility:hidden;
+  touch-action:none;
+  user-select:none;
+  -webkit-user-select:none;
+}
+.app-panel-works.show-index:not(.is-bridging) .sticker-index { visibility:visible; }
+.app-panel-works.is-bridging .board-page,
+.app-panel-works.is-bridging .sticker-index { pointer-events:none; }
+.app-panel-works.is-bridging .index-enter:not([hidden]) { animation:none; opacity:0; }
+.bridge-sheets {
+  position:absolute;
+  inset:0;
+  z-index:9;
+  overflow:hidden;
+  pointer-events:none;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 11%,#000 89%,transparent);
+  mask-image:linear-gradient(90deg,transparent,#000 11%,#000 89%,transparent);
+}
+.bridge-sheets img {
+  position:absolute;
+  max-width:none;
+  display:block;
+  object-fit:contain;
+  filter:drop-shadow(0 3px 4px rgba(38,31,18,.11));
+  will-change:transform,opacity;
+}
+.sticker-index button, .index-enter {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.index-enter[hidden], .sticker-index [hidden] { display: none !important; }
+.index-enter {
+  position: absolute;
+  z-index: 6;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 18px;
+  font-size: 13px;
+  font-weight: 500;
+  background: rgba(255,255,255,.78);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-radius: 32px;
+}
+.index-enter:not([hidden]) { animation: index-invite 300ms ease-out both; }
+@keyframes index-invite { from {opacity:0;transform:translate(-50%,7px)} to {opacity:1;transform:translate(-50%,0)} }
+@media (prefers-reduced-motion:reduce){.index-enter:not([hidden]){animation:none}}
+.index-enter:hover { background: white; }
+.index-enter span { font-size: 17px; }
+.index-row {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+.index-scroll {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: calc(var(--tile) * .10);
+  padding-block: calc(var(--tile) * .36);
+  padding-inline: var(--fade);
+  scroll-padding-inline: var(--fade);
+  scrollbar-width: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+  touch-action: pan-x pinch-zoom;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  --mist: linear-gradient(90deg,
+      transparent, rgba(0,0,0,.15) calc(var(--fade)*.25), rgba(0,0,0,.82) calc(var(--fade)*.75),
+      #000 var(--fade), #000 calc(100% - var(--fade)),
+      rgba(0,0,0,.82) calc(100% - var(--fade)*.75), rgba(0,0,0,.15) calc(100% - var(--fade)*.25),
+      transparent);
+  -webkit-mask-image: var(--mist);
+  mask-image: var(--mist);
+  cursor: grab;
+}
+.index-scroll::-webkit-scrollbar { display: none; }
+.index-scroll.is-grabbing, .index-scroll.is-grabbing .index-sticker { cursor: grabbing; }
+.index-sticker {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 var(--tile);
+  width: var(--tile);
+  height: var(--tile);
+  border-radius: 18px;
+  outline-offset: 3px;
+  --tilt: -5deg;
+}
+.index-sticker:nth-child(even) { --tilt: 5deg; }
+.index-sticker:focus-visible, .index-arrow:focus-visible, .index-return:focus-visible {
+  outline: 2px solid var(--accent);
+}
+/* Normalize transparent margins in the original square PNGs, without
+   re-exporting them or changing the pole's texture coordinates. */
+.index-sticker[data-id="shenghuoyin"]    { --s:1.50; --x:-7%; --y:2%; }
+.index-sticker[data-id="tashi"]          { --s:1.18; --x:-1%; --y:-3%; }
+.index-sticker[data-id="zhihu-circle-ai"]{ --s:1.23; --y:-9%; }
+.index-sticker[data-id="gather"]         { --s:1.49; --x:-3%; }
+.index-sticker[data-id="ikea-aigc"]      { --s:1.10; --y:-1%; }
+.index-sticker[data-id="ikea-guide"]     { --s:1.30; --x:8%; --y:6%; }
+.index-sticker[data-id="hci-studio"]     { --s:1.14; --x:-2%; --y:-2%; }
+.index-sticker[data-id="sixteen"]        { --s:1.32; --x:-6%; --y:2%; }
+.index-sticker[data-id="nova-chat"]      { --s:1.28; --x:1%; --y:1%; }
+.index-sticker span {
+  display: block;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform-origin: 50% 62%;
+  filter: drop-shadow(0 1px 1px rgba(38,31,18,.13)) drop-shadow(0 3px 4px rgba(38,31,18,.05));
+  transition: transform 340ms cubic-bezier(.2,.78,.23,1), filter 300ms ease;
+}
+.index-sticker img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  -webkit-user-drag: none;
+  transform: scale(var(--s,1)) translate(var(--x,0%),var(--y,0%));
+}
+.index-sticker:focus-visible span {
+  transform: translateY(-6%) rotate(var(--tilt)) scale(1.04);
+}
+@media (hover:hover) and (pointer:fine) {
+  .index-scroll:not(.is-grabbing) .index-sticker:hover span {
+    transform: translateY(-6%) rotate(var(--tilt)) scale(1.04);
+    filter: drop-shadow(0 3px 3px rgba(35,26,15,.08)) drop-shadow(0 16px 12px rgba(35,26,15,.17));
+    transition-duration: 280ms;
+  }
+}
+.index-sticker:active span { transition-duration: 110ms; }
+
+.sticker-index .index-arrow, .sticker-index .index-return {
+  position: absolute;
+  z-index: 3;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  opacity: .42;
+  transition: opacity .22s ease, transform .22s ease;
+}
+.sticker-index .index-return {
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  left: calc(50% - 24px);
+}
+.sticker-index .index-arrow { top: calc(50% - 24px); }
+.sticker-index .index-prev { left: clamp(4px, 1.85vw, 36px); }
+.sticker-index .index-next { right: clamp(4px, 1.85vw, 36px); }
+.sticker-index svg { stroke: currentColor; stroke-width: 1.6; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.sticker-index .index-arrow:disabled { opacity: 0; pointer-events: none; }
+.sticker-index .index-return:hover, .sticker-index .index-arrow:enabled:hover { opacity: .95; }
+.index-return:hover { transform: translateY(-3px); }
+.index-prev:hover { transform: translateX(-3px); }
+.index-next:hover { transform: translateX(3px); }
+.ui-topbar { pointer-events: none; }
+.ui-topbar .ui-logo, .ui-topbar .ui-tabs { pointer-events: auto; }
+body.modal-open .ui-topbar * { pointer-events: none; }
+@media (max-width:700px) {
+  .sticker-index { --tile: clamp(129px, 37vw, 180px); --fade: 12vw; }
+  .sticker-index .index-arrow { display: none; }
+}
+@media (max-height:480px) {
+  .sticker-index { --tile: min(35vh, 17.5vw); }
+}
+@media (prefers-reduced-motion:reduce) {
+  .index-sticker span, .sticker-index .index-arrow, .sticker-index .index-return { transition: none !important; }
+  .index-scroll .index-sticker span { transform: none !important; }
+}
+
+/* Keep the name anchored to the row, outside the tilting artwork. */
+.index-sticker::after {
+  content: attr(data-name);
+  position: absolute;
+  left: 50%;
+  top: calc(100% + clamp(5px, .65vw, 12px));
+  width: max-content;
+  max-width: calc(100% + 12px);
+  font: 400 clamp(12px, .9vw, 14px)/1.45 var(--font);
+  letter-spacing: .02em;
+  color: var(--ink-2);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 4px);
+  transition: opacity 160ms ease, transform 220ms ease;
+}
+.index-scroll:not(.is-grabbing, .is-peeling) .index-sticker:not(.is-peeled):focus-visible::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+@media (hover:hover) and (pointer:fine) {
+  .index-scroll:not(.is-grabbing, .is-peeling) .index-sticker:not(.is-peeled):hover::after {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+.index-scroll.is-peeling { overflow: hidden; pointer-events: none; }
+.index-sticker.is-peeled > span { visibility: hidden; }
+.index-peel-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.index-peel-layer canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none !important;
+}
+@media (prefers-reduced-motion:reduce) {
+  .index-sticker::after { transition: none; }
+}

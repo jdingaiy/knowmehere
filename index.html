@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="css/global.css?v=20261014-app-store-link" />
   <link rel="stylesheet" href="css/board.css?v=20261006-sticker-forge-logo-peel-v2" />
   <link rel="stylesheet" href="css/pages.css?v=20261005-icons-spacing" />
+  <link rel="stylesheet" href="css/sticker-index.css?v=3" />
   <!-- Preload critical assets in parallel with the HTML parse so the
        cylinder appears as soon as the JS runs. -->
   <link rel="preload" as="image"
@@ -16,7 +17,7 @@
   <link rel="preload" as="image" href="assets/loader/character-turntable-loop.gif" />
   <link rel="preload" as="fetch" crossorigin
         href="assets/ip-manifest.json" />
-  <link rel="modulepreload" href="js/room3d.js?v=20261007-intro-reveal-after-loader-v1" />
+  <link rel="modulepreload" href="js/room3d.js?v=20261214-bridge" />
   <link rel="preload" as="script" href="js/stickers-data.js" />
 
 </head>
@@ -71,6 +72,11 @@
         if (fallbackShown) return;
         fallbackShown = true;
         loaderFinished = true;
+        if (window.__openStickerFallback) {
+          loader?.remove();
+          window.__openStickerFallback();
+          return;
+        }
         exitLoader();
         fallback.hidden = false;
         projectLinks.replaceChildren();
@@ -123,12 +129,28 @@
       <main class="board-page" role="main">
         <div id="room-canvas" class="room-canvas"
              aria-label="项目贴纸 3D 收集板，拖拽探索，点击查看详情"></div>
+        <button class="index-enter" type="button" aria-controls="sticker-index" hidden>
+          继续下滑，查看全部作品 <span aria-hidden="true">↓</span>
+        </button>
       </main>
-
+      <section class="sticker-index" id="sticker-index" aria-label="作品一览" inert>
+        <button class="index-return" type="button" aria-label="返回电线杆" title="返回电线杆">
+          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg>
+        </button>
+        <div class="index-row">
+          <div class="index-scroll" aria-label="横向浏览作品" role="navigation"></div>
+          <button class="index-arrow index-prev" type="button" aria-label="向左浏览">
+            <svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+          </button>
+          <button class="index-arrow index-next" type="button" aria-label="向右浏览">
+            <svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+      </section>
     </section>
 
     <!-- CV panel -->
-    <section class="app-panel app-panel-cv" aria-label="简历">
+    <section class="app-panel app-panel-cv" aria-label="简历" inert>
       <div class="cv-wrap">
         <header class="cv-head">
           <h1 class="cv-name">谭加奇</h1>
@@ -221,6 +243,7 @@
   <script src="js/stickers-private.js?v=20261006-image-captions"></script>
   <!-- Keep GSAP local so interface animations do not depend on a third-party CDN. -->
   <script src="js/gsap.min.js"></script>
+  <script src="js/sticker-index.js?v=3"></script>
 
   <!-- modal + UI logic (non-module) -->
   <script>
@@ -385,12 +408,12 @@
     }
     let modalRenderToken = 0;
     const detailLoader = document.getElementById('detail-loading');
-    let lastProjectRouteWriteAt = 0;
+    let lastProjectRouteWriteAt = -Infinity;
     function syncProjectRoute(d) {
       if (!d?.id) return;
       const route = `#project=${encodeURIComponent(d.id)}`;
       if (location.hash === route) return;
-      const state = { project: d.id };
+      const state = { project: d.id, fromIndex: stickerIndex.active };
       const now = performance.now();
       try {
         // Safari limits rapid history writes. Keep the first navigation
@@ -440,6 +463,11 @@
       const renderToken = ++modalRenderToken;
       if (!fromRoute) syncProjectRoute(d);
       currentModal = d;
+      stickerIndex.suspend();
+      track.inert = true;
+      const backLabel = stickerIndex.active ? '返回作品一览' : '返回首页';
+      closeButton.setAttribute('aria-label', backLabel);
+      closeButton.title = backLabel;
       document.getElementById('modal-slot').innerHTML = renderModal(d);
       overlay.classList.add('is-preparing');
       detailLoader.hidden = true;
@@ -464,6 +492,7 @@
       gsap.killTweensOf([overlay, '.modal-box', '.modal-close-btn']);
       const duration = reduceMotion() ? 0 : 0.46;
       gsap.set(overlay, { autoAlpha: 1 });
+      closeButton.focus({ preventScroll: true });
       const imageLoad = waitForDetailImages();
       const showLoaderAfterDelay = new Promise(resolve => setTimeout(() => resolve(true), 200));
       Promise.race([imageLoad.then(() => false), showLoaderAfterDelay]).then(async shouldShowLoader => {
@@ -505,7 +534,7 @@
     function closeModal(fromRoute = false) {
       ++modalRenderToken;
       if (!fromRoute && location.hash.startsWith('#project=')) {
-        try { history.replaceState({}, '', location.pathname + location.search); }
+        try { history.replaceState({}, '', stickerIndex.active ? '#stickers' : '#works'); }
         catch (error) { console.warn('[portfolio] Could not clear the project URL:', error); }
       }
       const finish = () => {
@@ -514,8 +543,12 @@
         document.body.classList.remove('modal-open', 'ip-modal', 'modal-loading', 'modal-preparing');
         document.body.style.overflow = '';
         gsap.set([overlay, '.modal-box', '.modal-close-btn'], { clearProps: 'all' });
-        if (window.__room && !track.classList.contains('show-cv')) window.__room.resume();
+        track.inert = false;
         currentModal = null;
+        if (!track.classList.contains('show-cv')) {
+          if (stickerIndex.active) stickerIndex.restoreFocus();
+          else window.__room?.resume();
+        }
         window.dispatchEvent(new CustomEvent('room:detailclosed'));
       };
       gsap.killTweensOf([overlay, '.modal-box', '.modal-close-btn']);
@@ -625,6 +658,9 @@
     window.addEventListener('hashchange', () => {
       const match = location.hash.match(/^#project=(.+)$/);
       if (!match) {
+        if (location.hash === '#stickers' || location.hash === '#works') {
+          stickerIndex.show(location.hash === '#stickers', { route: false });
+        }
         if (currentModal) closeModal(true);
         return;
       }
@@ -644,9 +680,15 @@
     function closeLightbox() {
       lightbox.classList.remove('open');
       lightbox.setAttribute('aria-hidden', 'true');
+      lightboxImg.onerror = null;
       lightboxImg.removeAttribute('src');
     }
     function showLightbox(img) {
+      const preview = img.currentSrc || img.src;
+      lightboxImg.onerror = () => {
+        lightboxImg.onerror = null;
+        if (preview) lightboxImg.src = preview;
+      };
       lightboxImg.src = img.dataset.fullSrc || img.currentSrc || img.src;
       lightboxImg.alt = img.alt || '放大查看';
       lightbox.classList.add('open');
@@ -674,10 +716,6 @@
     const projectItems = (window.STICKERS_DATA || [])
       .filter(project => !project.hidden && project.kind !== 'illustration-ip');
     let activeProjectIndex = 0;
-    let wheelTargetIndex = null;
-    let wheelDelta = 0;
-    let wheelDirection = 0;
-    let wheelCommitTimer = null;
     let projectCardHideTimer = null;
     const ORGANIZATION_TAGS = {
       Tars: 'assets/tags/tars.svg?v=20261005',
@@ -725,9 +763,10 @@
 
     function selectProject(index, options = {}) {
       if (!projectItems.length) return;
-      const next = (index + projectItems.length) % projectItems.length;
+      const next = Math.max(0, Math.min(index, projectItems.length - 1));
       const changed = next !== activeProjectIndex;
       activeProjectIndex = next;
+      stickerIndex.updateEnd();
       const project = projectItems[next];
       projectList.querySelectorAll('.project-progress-item').forEach((item, itemIndex) => {
         const active = itemIndex === next;
@@ -769,35 +808,26 @@
       projectCardHideTimer = setTimeout(() => setProjectCardVisible(false), 1800);
     }
 
-    function stepProjectByWheel(deltaY) {
-      if (!projectItems.length || currentModal || track.classList.contains('show-cv')) return;
-      if (Math.abs(deltaY) < 4) return;
-      // Accumulate a short burst before applying it. This lets a fast swipe
-      // move 01 → 03 in one intentional transition instead of visibly
-      // visiting 02 for a frame on the way.
-      const direction = Math.sign(deltaY);
-      if (wheelDirection && direction !== wheelDirection) wheelDelta = 0;
-      wheelDirection = direction;
-      wheelTargetIndex ??= activeProjectIndex;
-      wheelDelta += deltaY;
-      const unit = 80;
-      const steps = Math.min(3, Math.floor(Math.abs(wheelDelta) / unit));
-      if (steps) {
-        wheelTargetIndex = (wheelTargetIndex + direction * steps + projectItems.length) % projectItems.length;
-        wheelDelta -= direction * steps * unit;
+    const stickerIndex = createStickerIndex({
+      projects: projectItems,
+      current: () => activeProjectIndex,
+      blocked: () => !!currentModal || track.classList.contains('show-cv'),
+      reduceMotion,
+      open: openModal,
+      step(index) {
+        selectProject(index, { showCard: true });
+        showProjectCardBriefly();
+      },
+      onChange(active) {
+        const hidden = active || track.classList.contains('show-cv');
+        projectNav.classList.toggle('is-hidden', hidden);
+        projectNav.inert = hidden;
+        projectCard.classList.toggle('is-hidden', hidden);
+        clearTimeout(projectCardHideTimer);
+        setProjectCardVisible(false);
       }
-      clearTimeout(wheelCommitTimer);
-      wheelCommitTimer = setTimeout(() => {
-        const target = wheelTargetIndex;
-        wheelTargetIndex = null;
-        wheelDelta = 0;
-        wheelDirection = 0;
-        if (target != null && target !== activeProjectIndex) {
-          selectProject(target, { animate: false, showCard: true });
-          showProjectCardBriefly();
-        }
-      }, 130);
-    }
+    });
+    window.__openStickerFallback = () => stickerIndex.onlyIndex();
 
     if (projectItems.length) {
       projectList.innerHTML = projectItems.map((project, index) => `
@@ -822,26 +852,11 @@
           setProjectNavHover();
         });
       });
-      projectNav.addEventListener('wheel', event => {
-        event.preventDefault();
-        stepProjectByWheel(event.deltaY);
-      }, { passive: false });
-      document.addEventListener('keydown', event => {
-        const target = event.target;
-        const isTyping = target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
-        if (isTyping || currentModal || track.classList.contains('show-cv')) return;
-        if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
-          event.preventDefault();
-          selectProject(activeProjectIndex + 1);
-        } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
-          event.preventDefault();
-          selectProject(activeProjectIndex - 1);
-        }
-      });
       // Sticker hover is the source of truth for the contextual card. The
       // Three.js scene emits these events only after its hover-intent delay,
       // so passing across the pole never flickers the UI.
       window.addEventListener('room:stickerfocus', event => {
+        if (stickerIndex.active || currentModal || track.classList.contains('show-cv')) return;
         clearTimeout(projectCardHideTimer);
         const index = projectItems.findIndex(item => item.id === event.detail?.id);
         if (index >= 0) selectProject(index, { focus: false, showCard: true });
@@ -854,25 +869,25 @@
         clearTimeout(projectCardHideTimer);
         setProjectCardVisible(false);
       });
-      // Chrome on macOS exposes a two-finger trackpad swipe as a wheel event.
-      // The room forwards that wheel event here so the same one-project-at-a-
-      // time navigation works whether the pointer is on the rail or canvas.
-      window.addEventListener('room:projectwheel', event => stepProjectByWheel(event.detail?.deltaY || 0));
     }
 
     // ── panel slide ──
     function showPanel(name) {
       const cv = (name === 'cv');
+      stickerIndex.suspend();
       track.classList.toggle('show-cv', cv);
+      document.querySelector('.app-panel-works').inert = cv;
+      document.querySelector('.app-panel-cv').inert = !cv;
       document.querySelector('.ui-tabs').setAttribute('data-active', name);
       tabWorks.classList.toggle('active', !cv);
       tabCv   .classList.toggle('active',  cv);
       const topbar = document.querySelector('.ui-topbar');
       dlBtn.style.display     = cv ? '' : 'none';
-      projectNav.classList.toggle('is-hidden', cv);
-      projectCard.classList.toggle('is-hidden', cv);
+      projectNav.inert = cv || stickerIndex.active;
+      projectNav.classList.toggle('is-hidden', cv || stickerIndex.active);
+      projectCard.classList.toggle('is-hidden', cv || stickerIndex.active);
       if (cv) setProjectCardVisible(false);
-      if (!cv) window.__room && window.__room.resume();
+      if (!cv && !stickerIndex.active) window.__room?.resume();
       // The blur is resume-only: clear it before the work panel starts moving.
       if (!cv) topbar.classList.remove('with-blur');
       gsap.to(track, {
@@ -891,13 +906,15 @@
     document.querySelectorAll('[data-panel]').forEach(el => {
       el.addEventListener('click', (e) => {
         e.preventDefault();
-        showPanel(el.dataset.panel);
+        if (el === tabWorks && !track.classList.contains('show-cv')) {
+          stickerIndex.show(true);
+        } else showPanel(el.dataset.panel);
       });
     });
     if (location.hash === '#cv') showPanel('cv');
 
     // wechat row copy
-    document.getElementById('wechat-row').addEventListener('click', function () {
+    document.getElementById('wechat-row')?.addEventListener('click', function () {
       const hint = document.getElementById('copy-hint');
       navigator.clipboard.writeText('15575824630').then(() => {
         hint.textContent = '✓ 已复制';
@@ -922,7 +939,9 @@
 
   <!-- 3D room (module) -->
   <script type="module">
-    import { initRoom, addStickers, finishStickerRegistration, focusProject, pause, resume, playReveal, peelLoaderLogo } from './js/room3d.js?v=20261007-intro-reveal-after-loader-v1';
+    import { initRoom, addStickers, finishStickerRegistration, focusProject, pause, resume, playReveal, peelLoaderLogo, captureIndexPose, reachPoleEnd, isPoleBusy } from './js/room3d.js?v=20261214-bridge';
+    import { createIndexPeel } from './js/sticker-peel.js';
+    stickerIndex.setPeel(createIndexPeel);
     window.__peelRoomLoaderLogo = peelLoaderLogo;
     const container = document.getElementById('room-canvas');
     const introLoader = document.getElementById('room-loader');
@@ -932,12 +951,15 @@
       if (introReady) return;
       introReady = true;
       window.__completeRoomLoader?.();
-      const remaining = Math.max(0, 2000 - (performance.now() - introStartedAt));
+      const remaining = introLoader?.isConnected ? Math.max(0, 2000 - (performance.now() - introStartedAt)) : 0;
       setTimeout(() => {
         // Finish the logo peel and remove the opaque loader first. Then the
         // camera turn and staggered sticker entrance can be seen unobstructed.
         Promise.resolve(window.__exitRoomLoader?.()).finally(() => {
-          try { playReveal(); }
+          try {
+            playReveal();
+            if (stickerIndex.active || currentModal || track.classList.contains('show-cv')) pause();
+          }
           catch (error) { console.error('[portfolio] reveal failed:', error); window.__showRoomFallback?.(); }
         });
       }, remaining);
@@ -1043,7 +1065,7 @@
       loadIpStickers().then(ipItems => {
         if (ipItems.length) addStickers(ipItems);
       });
-      window.__room = { focusProject, pause, resume };
+      window.__room = { focusProject, pause, resume, captureIndexPose, reachPoleEnd, isPoleBusy };
     }
   </script>
 </body>

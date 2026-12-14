@@ -12,10 +12,10 @@
  * return your model's (theta, y) -> world position/normal mapping.
  */
 import * as THREE from './three.module.js';
-
-// Sticker Forge is loaded only when a sticker is focused or opened. The local
-// MIT-licensed bundle keeps peel rendering independent from the room renderer.
-const stickerForgeModule = () => import('../assets/vendor/sticker-forge/sticker-forge.es.js');
+import {
+  stickerForgeModule, stickerOptions, stickerForgeMotion, runStickerForgePeelAndFall,
+  beginStickerForgeClickSound, finishStickerForgeClickSound
+} from './sticker-peel.js';
 
 const gsap = window.gsap;
 const reducedMotion = () => window.__motionReduced?.() ?? false;
@@ -131,7 +131,6 @@ let stickerForgeFallOffset = null;
 let stickerForgeHoverScale = 1;
 let stickerForgeEntry = null, stickerForgeTimeline = null, stickerForgeGeneration = 0;
 let stickerForgeScaleTween = null;
-let stickerForgeModulePromise = null;
 let stickerForgeDisplay = null;
 let stickerForgeEntranceDuration = 720;
 let stickerForgeBounds = null;
@@ -510,6 +509,7 @@ function setupEnvironment() {
   }, undefined, (err) => console.error('[room3d] panorama load failed:', err));
 }
 
+let atLowerEdge = false;
 function baseCam() {
   // Narrow-screen padding: pull the camera back so the pole never touches
   // the viewport edge (~CFG.sidePadPx of padding both sides).
@@ -523,6 +523,13 @@ function baseCam() {
   const halfH = dist * halfTan;
   const safe = Math.max(0, CFG.poleHeight / 2 - halfH - 0.5);
   viewY = clamp(viewY, -safe, safe);
+  // The final authored project is at -7.8, just above the hard stop (-8).
+  // Use the live camera position so a past hover cannot arm the transition.
+  const bottom = viewY <= -Math.min(CFG.viewYRange - .2, safe) + .05;
+  if (bottom !== atLowerEdge) {
+    atLowerEdge = bottom;
+    window.dispatchEvent(new CustomEvent('room:bottom', { detail: bottom }));
+  }
   // Orbit the camera around the Y axis. The pole + all stickers stay still
   // in world space; only the camera moves. Looking at the cylinder centre
   // at the same height puts that point dead-centre on screen.
@@ -1172,31 +1179,6 @@ function finishPeelAudio(detached) {
   // actively being peeled from the pole.
   peelAudioState = null;
 }
-function beginStickerForgeClickSound() {
-  // Reuse Sticker Forge's own sampled peel sound, but keep the scripted click
-  // interaction clean: only fire its short, crisp finish slice at full peel.
-  const audio = stickerForge?.renderer?.peelAudio;
-  if (!audio) return null;
-  // Going through setOptions lets the library select its embedded audio sprite
-  // (the raw source URL is intentionally private to the bundle).
-  stickerForge.setOptions({ sound: { enabled: true, volume: 0.7 } });
-  audio.unlock();
-  audio.begin(0, performance.now());
-  return audio;
-}
-function finishStickerForgeClickSound(audio) {
-  if (!audio) return;
-  // The quick progress jump crosses Sticker Forge's detach threshold and
-  // triggers its bundled finish sample; no synthesized rubbing grains.
-  audio.update(1, performance.now(), 0);
-  audio.end(1);
-  // Let the short finish sample play out. Disabling audio immediately calls
-  // Sticker Forge's reset path, which stops the voice before the first frame.
-  setTimeout(() => {
-    stickerForge?.setOptions({ sound: { enabled: true, volume: 0 } });
-  }, 180);
-}
-
 /* ============ INTERACTION ============ */
 let lastTapAt = 0;     // for double-tap detection on empty space
 let rotateMoved = false;
@@ -1232,14 +1214,7 @@ function bindEvents() {
     cancelHoverFocus();
     clearFocusedSticker();
   });
-  // Mouse-wheel and macOS two-finger trackpad gestures both arrive as wheel
-  // events. Let the page's project rail consume them one project at a time.
-  el.addEventListener('wheel', (e) => {
-    e.preventDefault();
-    window.dispatchEvent(new CustomEvent('room:projectwheel', {
-      detail: { deltaY: e.deltaY }
-    }));
-  }, { passive: false });
+  // The page owns wheel navigation across the pole, the progress marks and the index.
 }
 function setPointer(e) {
   const r = renderer.domElement.getBoundingClientRect();
@@ -1363,6 +1338,7 @@ function onDown(e) {
     velocityY: 0,
     baseRot: cameraAngle,
     baseY: viewY,
+    startedAtBottom: atLowerEdge,
     touch: (e.pointerType === 'touch'),
   };
 }
@@ -1432,6 +1408,14 @@ function onUp(e = {}, cancelled = false) {
     const wasTap = !cancelled && !rotateMoved;
     const release = rotating;
     rotating = null;
+    // Only a new upright swipe on blank space may leave the bottom of the pole.
+    // Sticker dragging and sideways orbiting never trigger the page change.
+    const up = release.startY - e.clientY;
+    if (!cancelled && release.startedAtBottom && up > 50 &&
+        up > 1.4 * Math.abs(e.clientX - release.startX)) {
+      window.dispatchEvent(new CustomEvent('room:openindex'));
+      return;
+    }
     if (!cancelled && !wasTap && !reducedMotion()) {
       // Exponential freshness avoids an abrupt cutoff if pointerup arrives a
       // frame after the last pointermove.
@@ -1473,9 +1457,7 @@ function onUp(e = {}, cancelled = false) {
     if (wasTap) {
       if (release.touch) {
         const direction = downPos.y < window.innerHeight * 0.5 ? -1 : 1;
-        window.dispatchEvent(new CustomEvent('room:projectwheel', {
-          detail: { deltaY: direction * 80 }
-        }));
+        window.dispatchEvent(new CustomEvent('room:projectstep', { detail: direction }));
         scheduleHint(3000);
         return;
       }
@@ -1626,12 +1608,6 @@ function scheduleHoverFocus(entry, event) {
     });
   }, HOVER_FOCUS_DELAY);
 }
-function choosePeelEdge(entry) {
-  const uv = entry._pickUv || { x: 0.5, y: 0.5 };
-  const edges = [['left', uv.x], ['right', 1 - uv.x], ['bottom', uv.y], ['top', 1 - uv.y]];
-  edges.sort((a, b) => a[1] - b[1]);
-  return edges[0][0];
-}
 const _forgeWorld = new THREE.Vector3();
 const _forgeSurface = { pos: new THREE.Vector3(), normal: new THREE.Vector3() };
 function forgeProject(theta, y, xOffset = 0, yOffset = 0, lift = FOCUS_LIFT) {
@@ -1705,17 +1681,6 @@ function ensureStickerForgeLayer() {
   stickerForgeHost.appendChild(stickerForgeTarget);
   container.appendChild(stickerForgeHost);
 }
-function stickerForgeMotion(entry) {
-  const edge = choosePeelEdge(entry);
-  const pairs = {
-    left: [{ x: 0, y: 0.5 }, { x: 1, y: 0.5 }],
-    right: [{ x: 1, y: 0.5 }, { x: 0, y: 0.5 }],
-    top: [{ x: 0.5, y: 0 }, { x: 0.5, y: 1 }],
-    bottom: [{ x: 0.5, y: 1 }, { x: 0.5, y: 0 }]
-  };
-  const [origin, target] = pairs[edge];
-  return { origin, target };
-}
 export async function peelLoaderLogo() {
   const loader = document.getElementById('room-loader');
   const target = document.getElementById('room-loader-forge');
@@ -1726,7 +1691,7 @@ export async function peelLoaderLogo() {
   loaderStickerForgePromise = (async () => {
     try {
       target.style.display = 'block';
-      const forgeModule = await (stickerForgeModulePromise ||= stickerForgeModule());
+      const forgeModule = await stickerForgeModule();
       if (!loaderStickerForge) {
         const loaderLogoSrc = await resolveStickerForgeImage('assets/logo.svg');
         loaderStickerForge = await forgeModule.createSticker(target, {
@@ -1777,82 +1742,6 @@ export async function peelLoaderLogo() {
   })();
   return loaderStickerForgePromise;
 }
-function runStickerForgePeelAndFall(forge, motion, {
-  onTween = () => {},
-  onPeelComplete = () => {},
-  onComplete = () => {},
-  dropDistance = 1.7,
-  drift = 0.18,
-  spin = Math.PI * 0.7,
-  peelDuration = 0.62,
-  fallDuration = 0.54,
-  positionOverride = null,
-  fadeTarget = null
-} = {}) {
-  forge.reset();
-  const initial = forge.getRenderSnapshot();
-  if (positionOverride) {
-    forge.setRenderSnapshot({
-      ...initial,
-      position: { x: positionOverride.x, y: positionOverride.y },
-      rotation: positionOverride.rotation
-    });
-  }
-  return new Promise(resolve => {
-    const progress = { value: 0 };
-    const peelTween = gsap.to(progress, {
-      value: 1,
-      duration: reducedMotion() ? 0 : peelDuration,
-      ease: 'power2.inOut',
-      onUpdate: () => {
-        forge.setPeelProgress(progress.value, motion);
-        if (positionOverride) {
-          const snapshot = forge.getRenderSnapshot();
-          forge.setRenderSnapshot({
-            ...snapshot,
-            position: { x: positionOverride.x, y: positionOverride.y },
-            rotation: positionOverride.rotation
-          });
-        }
-      },
-      onComplete: () => {
-        onPeelComplete();
-        const snapshot = forge.getRenderSnapshot();
-        const fall = {
-          y: snapshot.position.y,
-          x: snapshot.position.x,
-          spin: snapshot.rotation,
-          scale: 1,
-          opacity: 1
-        };
-        const fallTween = gsap.to(fall, {
-          y: fall.y - dropDistance,
-          x: fall.x + drift,
-          spin: fall.spin + spin,
-          scale: 0.12,
-          opacity: 0,
-          duration: reducedMotion() ? 0 : fallDuration,
-          ease: 'power2.in',
-          onUpdate: () => {
-            forge.setRenderSnapshot({
-              ...snapshot,
-              position: { x: fall.x, y: fall.y },
-              scale: { x: fall.scale, y: fall.scale },
-              rotation: fall.spin
-            });
-            if (fadeTarget) fadeTarget.style.opacity = String(fall.opacity);
-          },
-          onComplete: () => {
-            onComplete();
-            resolve();
-          }
-        });
-        onTween(fallTween);
-      }
-    });
-    onTween(peelTween);
-  });
-}
 async function showStickerForge(entry, { allowFall = false, preserveBase = false, quality = null } = {}) {
   const renderQuality = quality || (allowFall ? 'low' : 'high');
   ensureStickerForgeLayer();
@@ -1864,30 +1753,14 @@ async function showStickerForge(entry, { allowFall = false, preserveBase = false
   stickerForgeTarget.style.opacity = '0';
   stickerForgeTarget.style.display = 'block';
   positionStickerForge(entry);
-  stickerForgeModulePromise ||= stickerForgeModule();
-  const forge = await stickerForgeModulePromise;
+  const forge = await stickerForgeModule();
   stickerForgeEntranceDuration = forge.STICKER_ENTRANCE_DURATION_MS || 720;
   if (generation !== stickerForgeGeneration) return false;
   const src = await resolveStickerForgeImage(entry.data.sticker);
   if (generation !== stickerForgeGeneration) return false;
   if (!stickerForge) {
-    stickerForge = await forge.createSticker(stickerForgeTarget, {
-      // The pole artwork already includes its own transparent silhouette.
-      // Sticker Forge's default 144px padding changes the visible scale on
-      // the overlay and makes the sticker pop larger when the 3D mesh returns.
-      source: { type: 'image', src, padding: 0 },
-      outline: { width: 0, color: '#ffffff' },
-      edge: { width: 1.2, strength: 0.45 },
-      shadow: { opacity: 0.3, blur: 18, distance: 12, angle: 42 },
-      peel: { radius: 0.12, stiffness: 0.72, maxAngle: 3.55, residue: true, surfaceShadow: true },
-      // Preload Sticker Forge's bundled peel sample while keeping it inaudible
-      // outside an explicit click-to-peel interaction.
-      sound: { enabled: true, volume: 0 },
-      material: { type: 'original', intensity: 0 },
-      display: stickerForgeDisplay || undefined,
-      quality: renderQuality,
-      tilt: 0
-    });
+    stickerForge = await forge.createSticker(stickerForgeTarget,
+      stickerOptions(src, stickerForgeDisplay || undefined, renderQuality));
   } else if (stickerForgeSource !== src) {
     await stickerForge.setSource({ type: 'image', src, padding: 0 });
   }
@@ -2024,7 +1897,7 @@ function blendStickerForgeBack(entry) {
   });
 }
 async function animateStickerPeelToDetail(entry) {
-  let clickPeelAudio = beginStickerForgeClickSound();
+  let clickPeelAudio = beginStickerForgeClickSound(stickerForge);
   peeledStickerForDetail = entry;
   clearTimeout(peelDetailOpenTimer);
   peelDetailOpenTimer = setTimeout(() => openPeeledDetail(entry), 2800);
@@ -2041,10 +1914,10 @@ async function animateStickerPeelToDetail(entry) {
     return;
   }
   // On first touch there may not be a Forge instance until this point.
-  if (!clickPeelAudio) clickPeelAudio = beginStickerForgeClickSound();
+  if (!clickPeelAudio) clickPeelAudio = beginStickerForgeClickSound(stickerForge);
   runStickerForgePeelAndFall(stickerForge, stickerForgeMotion(entry), {
     onTween: tween => { stickerForgeTimeline = tween; },
-    onPeelComplete: () => finishStickerForgeClickSound(clickPeelAudio),
+    onPeelComplete: () => finishStickerForgeClickSound(stickerForge, clickPeelAudio),
     onComplete: () => openPeeledDetail(entry),
     dropDistance: Math.max(1.7, entry.S * 0.9),
     fadeTarget: stickerForgeTarget,
@@ -2188,6 +2061,52 @@ export function focusProject(id) {
   });
   return true;
 }
+
+// Pause just the camera and temporarily replace the visible project meshes
+// with the same images on the index. IP artwork fades with the scenery.
+export function captureIndexPose() {
+  if (!interactionsReady || dragging || rotating || peeledStickerForDetail) return null;
+  stopHint();
+  cancelHoverFocus();
+  clearFocusedSticker();
+  hideTag();
+  killCameraInertia();
+  _rotAnim?.kill(); _rotAnim = null;
+  _yAnim?.kill(); _yAnim = null;
+  if (stickerForgeEntry || stickerForgeHost) hideStickerForge();
+  pause();
+  baseCam();
+  camera.updateMatrixWorld();
+  const frames = new Map(), hidden = [];
+  const w = container.clientWidth, h = container.clientHeight;
+  for (const entry of stickers) {
+    if (entry.data.kind === 'illustration-ip' || !entry.mesh.visible) continue;
+    if (Math.abs(shortestAngleDelta(entry.theta, cameraAngle)) > 1.12) continue;
+    const {theta, y, S, lift} = entry;
+    const center = forgeProject(theta, y, 0, 0, lift);
+    const left = forgeProject(theta, y, -S/2, 0, lift);
+    const right = forgeProject(theta, y, S/2, 0, lift);
+    const half = S/(2*(entry.aspect || 1));
+    const top = forgeProject(theta, y, 0, half, lift);
+    const base = forgeProject(theta, y, 0, -half, lift);
+    if (base.y < 0 || top.y > h || left.x > w || right.x < 0) continue;
+    frames.set(entry.data.id, {
+      ...center, width: Math.max(1,right.x-left.x), height: Math.max(1,base.y-top.y)
+    });
+    for (const mesh of [entry.mesh, entry.shMesh]) {
+      if (mesh?.visible) { mesh.visible = false; hidden.push(mesh); }
+    }
+  }
+  renderOnce();
+  return { frames, restore() {
+    for (const mesh of hidden) mesh.visible = true;
+    renderOnce();
+  }};
+}
+export function reachPoleEnd() {
+  if (interactionsReady && !dragging && !rotating) tweenViewY(-Math.min(CFG.viewYRange, safeViewYRange()), 420);
+}
+export function isPoleBusy() { return !!(dragging || rotating || peeledStickerForDetail || !interactionsReady); }
 
 /* ============ LOOP ============ */
 function onResize() {
