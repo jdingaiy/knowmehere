@@ -21,6 +21,13 @@ const gsap = window.gsap;
 const reducedMotion = () => window.__motionReduced?.() ?? false;
 const stickerTimeUniform = { value: 0 };
 const SWEEP_SECONDS = 0.32;
+const SWEEP_SLOPE = Math.tan(23 * Math.PI / 180);
+// Convert a 23° screen-space tilt to normalized sticker coordinates. The
+// weights sum to one, keeping both corners in the sweep on any aspect ratio.
+function sweepXWeight(aspect) {
+  return aspect >= 1 ? aspect / (aspect + SWEEP_SLOPE)
+                     : aspect * SWEEP_SLOPE / (1 + aspect * SWEEP_SLOPE);
+}
 let hoveredSticker = null;
 
 const CFG = {
@@ -344,7 +351,7 @@ const stickerFrag = `
   uniform float reflectStrength;
   uniform float stickerOpacity;
   uniform float sweepStart;
-  uniform float sweepVertical;
+  uniform float sweepX;
   varying vec2 vUv;
   varying vec3 vWorldPos;
   varying vec3 vWorldNormal;
@@ -400,7 +407,7 @@ const stickerFrag = `
       // curved sheet, without its scale spring or a second rendering layer.
       float sweep = (time - sweepStart) / ${SWEEP_SECONDS.toFixed(3)};
       if (sweep >= 0.0 && sweep < 1.0) {
-        float coord = mix(uv.x, 1.0 - uv.y, sweepVertical);
+        float coord = mix(1.0 - uv.y, uv.x, sweepX);
         float offset = coord - mix(-0.3, 1.3, sweep);
         float core = 1.0 - smoothstep(0.0, 0.04, abs(offset));
         float halo = 1.0 - smoothstep(0.04, 0.30, abs(offset));
@@ -470,6 +477,8 @@ let webglRecoveryTimer = null;
 /* ============ INIT ============ */
 export function initRoom(opts) {
   container = opts.container;
+  feather = container.querySelector('.pole-feather');
+  featherProgress = 0;
   modalApi  = opts.modalApi;
   onProgressCb = opts.onProgress || null;
   onReadyCb    = opts.onReady    || null;
@@ -546,6 +555,18 @@ function setupEnvironment() {
 }
 
 let atLowerEdge = false;
+let feather, featherProgress = 0;
+// The last 15% of camera travel controls the feather directly. There is no
+// timer or end event: resting mid-gesture freezes it, reversing retraces it.
+function updateFeather(remaining) {
+  if (!feather) return;
+  const t = clamp(1 - remaining / (2 * CFG.viewYRange * .15), 0, 1);
+  const next = t * t * (3 - 2 * t);
+  if (next === featherProgress) return;
+  if (!next || !featherProgress) feather.hidden = next === 0;
+  feather.style.setProperty('--edge-progress', String(next));
+  featherProgress = next;
+}
 function baseCam() {
   const w = Math.max(1, container.clientWidth);
   const halfTan = Math.tan(camera.fov * Math.PI / 360);
@@ -559,7 +580,8 @@ function baseCam() {
 
   // The edge belongs to the pole, independent of where stickers were placed.
   const remaining = viewY + CFG.viewYRange;
-  // A few pixels of finger jitter shouldn't retrigger the fade.
+  updateFeather(remaining);
+  // Only the cue and the next gesture depend on the physical stop.
   const bottom = remaining <= (atLowerEdge ? .065 : .002);
   if (bottom !== atLowerEdge) {
     atLowerEdge = bottom;
@@ -765,6 +787,7 @@ export function addStickers(list) {
           
           // Update entry properties
           entry.aspect = canvas.width / canvas.height;
+          entry.mesh.material.uniforms.sweepX.value = sweepXWeight(entry.aspect);
           const maxDimension = d && d.kind === 'illustration-ip'
             ? illustrationMax
             : projectMax;
@@ -805,7 +828,7 @@ export function addStickers(list) {
         lightMapIntensity: { value: 1.45 },
         time: stickerTimeUniform,
         sweepStart: { value: -1 },
-        sweepVertical: { value: 0 },
+        sweepX: { value: sweepXWeight(1) },
         appear: { value: revealed ? 1 : 0 },
         reflectStrength: { value: 0.72 },
         stickerOpacity: { value: 1.0 },
@@ -1276,7 +1299,6 @@ function onMove(e) {
       const uniforms = picked.mesh.material.uniforms;
       const now = performance.now() * .001;
       if (now - uniforms.sweepStart.value >= SWEEP_SECONDS) {
-        uniforms.sweepVertical.value = picked.aspect < 1 ? 1 : 0;
         uniforms.sweepStart.value = now;
       }
     }

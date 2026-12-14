@@ -56,11 +56,8 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     next.disabled = row.scrollLeft >= row.scrollWidth - row.clientWidth - 1;
   }
   function updateEnd() {
-    // Leave the feather attached to the scene through both directions of
-    // the transition. Only the little text cue belongs to the active page.
-    const edge = last >= 0 && bottom;
-    board.classList.toggle('is-at-end', edge);
-    enter.disabled = active || !edge;
+    // The feather already follows the camera before the stop is reached.
+    enter.disabled = active || !bottom || last < 0;
   }
   function suspend() {
     bridge.finish();

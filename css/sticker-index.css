@@ -49,41 +49,40 @@
   -webkit-tap-highlight-color: transparent;
 }
 .sticker-index [hidden] { display: none !important; }
-/* Two soft masks gradually take detail out of the scene. Keep the brighter
-   paper near the bottom and the interactive peel layer above both masks. */
-.room-canvas::before,
-.room-canvas::after {
-  content: "";
+/* Keep the four overlapping blur ramps directly above the WebGL canvas.
+   A separate paper fade leaves the hint and the dragged artwork sharp. */
+.pole-feather {
+  --edge-progress: 0;
   position: absolute;
   inset: auto 0 0;
   z-index: 2;
   height: calc(clamp(96px, 15%, 158px) + env(safe-area-inset-bottom, 0px));
   pointer-events: none;
-  opacity: 0;
-  -webkit-mask-image: var(--feather);
-  mask-image: var(--feather);
-  -webkit-backdrop-filter: blur(var(--softness));
-  backdrop-filter: blur(var(--softness));
-  transition: opacity 220ms ease-out;
 }
-.room-canvas::before {
-  --softness: 1.8px;
-  --feather: linear-gradient(to bottom, transparent, rgb(0 0 0 / .045) 16%,
-    rgb(0 0 0 / .19) 33%, rgb(0 0 0 / .5) 53%, rgb(0 0 0 / .87) 75%, black);
+.pole-feather > span,
+.pole-feather::after {
+  position: absolute;
+  inset: 0;
 }
-.room-canvas::after {
-  z-index: 3;
-  --softness: 5px;
-  --feather: linear-gradient(to bottom, transparent 12%, rgb(0 0 0 / .05) 26%,
-    rgb(0 0 0 / .26) 43%, rgb(0 0 0 / .66) 60%, rgb(0 0 0 / .95) 76%, black 90%);
-  background: linear-gradient(to bottom, transparent 10%, rgb(250 250 248 / .1) 30%,
-    rgb(250 250 248 / .31) 49%, rgb(250 250 248 / .63) 66%,
-    rgb(250 250 248 / .90) 82%, var(--off) 99%);
+.pole-feather > span {
+  --mask: linear-gradient(to bottom, transparent var(--start), #000 var(--end));
+  --blur: blur(calc(var(--radius) * var(--edge-progress)));
+  -webkit-mask-image: var(--mask);
+  mask-image: var(--mask);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
 }
-.board-page.is-at-end .room-canvas::before,
-.board-page.is-at-end .room-canvas::after {
-  opacity: 1;
-  transition: opacity 480ms ease-in-out;
+.pole-feather > :nth-child(1) { --radius: .85px; --start: 0%;  --end: 36%; }
+.pole-feather > :nth-child(2) { --radius: 1.7px; --start: 14%; --end: 54%; }
+.pole-feather > :nth-child(3) { --radius: 3.4px; --start: 30%; --end: 72%; }
+.pole-feather > :nth-child(4) { --radius: 6.8px; --start: 50%; --end: 94%; }
+.pole-feather::after {
+  content: "";
+  opacity: var(--edge-progress);
+  background: linear-gradient(to bottom, transparent 10%, rgb(250 250 248 / .03) 22%,
+    rgb(250 250 248 / .095) 36%, rgb(250 250 248 / .20) 48%,
+    rgb(250 250 248 / .44) 62%, rgb(250 250 248 / .70) 74%,
+    rgb(250 250 248 / .89) 84%, rgb(250 250 248 / .98) 93%, var(--off));
 }
 .index-enter {
   position: absolute;
@@ -110,7 +109,7 @@
 }
 .index-enter:focus-visible { outline: 1px solid currentColor; outline-offset: -4px; }
 @media (prefers-reduced-motion: reduce) {
-  .room-canvas::before, .room-canvas::after, .index-enter { transition: none !important; }
+  .index-enter { transition: none !important; }
 }
 .index-row {
   position: relative;
