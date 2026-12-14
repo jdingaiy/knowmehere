@@ -114,22 +114,19 @@
 .index-row {
   position: relative;
   width: 100%;
+  max-width: calc(var(--tile) * 8);
   min-width: 0;
+  justify-self: center;
 }
 .index-scroll {
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
   width: 100%;
-  gap: calc(var(--tile) * .10);
   padding-block: calc(var(--tile) * .36);
-  padding-inline: var(--fade);
-  scroll-padding-inline: var(--fade);
-  scrollbar-width: none;
-  overflow-x: auto;
-  overflow-y: hidden;
-  touch-action: pan-x pinch-zoom;
-  overscroll-behavior-x: contain;
-  -webkit-overflow-scrolling: touch;
+  overflow: hidden;
+  overflow: clip;
+  touch-action: none;
   --mist: linear-gradient(90deg,
       transparent, rgba(0,0,0,.15) calc(var(--fade)*.25), rgba(0,0,0,.82) calc(var(--fade)*.75),
       #000 var(--fade), #000 calc(100% - var(--fade)),
@@ -139,13 +136,12 @@
   mask-image: var(--mist);
   cursor: grab;
 }
-.index-scroll::-webkit-scrollbar { display: none; }
 .index-scroll.is-grabbing, .index-scroll.is-grabbing .index-sticker { cursor: grabbing; }
 .index-sticker {
   position: relative;
   display: grid;
   place-items: center;
-  flex: 0 0 var(--tile);
+  grid-area: 1 / 1;
   width: var(--tile);
   height: var(--tile);
   border-radius: 18px;
@@ -262,7 +258,7 @@ body.modal-open .ui-topbar * { pointer-events: none; }
     transform: translate(-50%, 0);
   }
 }
-.index-scroll.is-peeling { overflow: hidden; pointer-events: none; }
+.index-scroll.is-peeling { pointer-events: none; }
 .index-sticker.is-peeled > span { visibility: hidden; }
 .index-peel-layer {
   position: absolute;

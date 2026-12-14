@@ -18,9 +18,7 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
   let lastButton;
   let peel;
   let dragging;
-  let touch;
   let cancelClick = false;
-  const motion = () => reduceMotion() ? 'instant' : 'smooth';
 
   const buttons = projects.map(project => {
     const button = document.createElement('button');
@@ -39,6 +37,7 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     button.append(sheet);
     button.addEventListener('click', event => {
       if (!active || bridge.busy || peel?.busy || blocked() || (cancelClick && event.detail !== 0)) return;
+      loop.stop();
       lastButton = button;
       if (!peel || reduceMotion()) return open(project);
       peel.play(button, image, event, () => {
@@ -50,21 +49,18 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     return button;
   });
 
-  const bridge = createStickerBridge(panel, board, row, buttons);
-  function updateArrows() {
-    prev.disabled = row.scrollLeft <= 1;
-    next.disabled = row.scrollLeft >= row.scrollWidth - row.clientWidth - 1;
-  }
+  const loop = createStickerLoop(row, buttons, reduceMotion);
+  const bridge = createStickerBridge(panel, board, buttons);
   function updateEnd() {
     // The feather already follows the camera before the stop is reached.
     enter.disabled = active || !bottom || last < 0;
   }
   function suspend() {
+    loop.stop();
     bridge.finish();
     peel?.cancel();
     burst = null;
     dragging = null;
-    touch = null;
     row.classList.remove('is-grabbing');
   }
   function show(value, { instant = false, route = true } = {}) {
@@ -85,7 +81,10 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     panel.classList.toggle('show-index', active);
     board.inert = page.inert = true;
     updateEnd();
-    if (active) onChange(true);
+    if (active) {
+      loop.align(anchor);
+      onChange(true);
+    }
     const settle = () => {
       board.inert = active;
       page.inert = !active;
@@ -95,13 +94,9 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
         if (!blocked()) room?.resume();
       }
       if (moveFocus) (active ? back : enter.disabled ? null : enter)?.focus({preventScroll:true});
-      updateArrows();
     };
     if (pose) bridge.run(active, pose, anchor, duration, settle);
-    else {
-      if (value && !instant && canMeasure && !onlyIndex) bridge.align(anchor);
-      settle();
-    }
+    else settle();
   }
   const showIndex = () => show(true);
   row.addEventListener('pointerenter', () => peel?.preload());
@@ -140,7 +135,7 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     burst.time = now;
     if (burst.locked || bridge.busy) return;
     if (burst.x) {
-      if (active) row.scrollLeft += dx*unit;
+      if (active && !dragging) loop.pan(dx * unit);
       return;
     }
     if (!dy || isX) return;
@@ -162,58 +157,70 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
   }
   document.addEventListener('wheel', wheel, { passive: false });
 
-  function shift(dir) {
-    if (peel?.busy) return;
-    const width = buttons[1] ? buttons[1].offsetLeft - buttons[0].offsetLeft : row.clientWidth;
-    row.scrollBy({ left: dir * width, behavior: motion() });
+  function shift(dir, keyboard = false) {
+    if (!active || bridge.busy || peel?.busy || blocked() || dragging) return;
+    loop.shift(dir, keyboard);
   }
   prev.addEventListener('click', () => shift(-1));
   next.addEventListener('click', () => shift(1));
-  row.addEventListener('scroll', updateArrows, { passive: true });
-  window.addEventListener('resize', updateArrows);
-  updateArrows();
+  prev.disabled = next.disabled = buttons.length < 2;
 
-  // Native pan-x on phones. For a mouse, capture only after movement exceeds
-  // click slop so a normal press and release still opens its own project.
-  row.addEventListener('pointerdown', e => {
-    if (peel?.busy) return;
+  // Decide the axis once. A horizontal fling cannot return to the pole,
+  // and dragging from a sticker must not turn into a click on release.
+  page.addEventListener('pointerdown', e => {
+    if (!active || bridge.busy || peel?.busy || blocked()) return;
+    if (!e.isPrimary || e.button !== 0) return;
+    const touch = e.pointerType === 'touch';
+    if (!row.contains(e.target) && (!touch || e.target.closest('button'))) return;
+    loop.stop();
     cancelClick = false;
-    if (e.button !== 0 || !e.isPrimary || e.pointerType === 'touch') return;
-    dragging = { id: e.pointerId, x: e.clientX, scroll: row.scrollLeft };
+    dragging = {
+      id: e.pointerId, x: e.clientX, y: e.clientY, touch, axis: null,
+      lastX: e.clientX, time: performance.now(), velocity: 0
+    };
   });
   window.addEventListener('pointermove', e => {
-    if (!dragging || e.pointerId !== dragging.id) return;
-    const dx = e.clientX - dragging.x;
-    if (!cancelClick && Math.abs(dx) < 6) return;
-    if (!cancelClick) {
+    const drag = dragging;
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.axis) {
+      if (Math.hypot(dx, dy) < (drag.touch ? 9 : 6)) return;
       cancelClick = true;
-      row.setPointerCapture(e.pointerId);
-      row.classList.add('is-grabbing');
+      drag.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      if (drag.axis === 'x') {
+        row.setPointerCapture(e.pointerId);
+        row.classList.add('is-grabbing');
+      }
     }
-    row.scrollLeft = dragging.scroll - dx;
+    if (drag.axis !== 'x') return;
+    const now = performance.now();
+    const delta = drag.lastX - e.clientX;
+    const dt = Math.max(8, now - drag.time);
+    drag.velocity += (delta / dt - drag.velocity) * (1 - Math.exp(-dt / 36));
+    drag.time = now;
+    drag.lastX = e.clientX;
+    loop.pan(delta);
   });
   function stopDrag(e) {
-    if (dragging && e.pointerId === dragging.id) {
-      dragging = null;
-      row.classList.remove('is-grabbing');
+    const drag = dragging;
+    if (!drag || e.pointerId !== drag.id) return;
+    dragging = null;
+    row.classList.remove('is-grabbing');
+    if (e.type !== 'pointerup' || !drag.touch || blocked() || bridge.busy || peel?.busy) return;
+    const now = performance.now();
+    if (drag.axis === 'x') {
+      loop.coast(drag.velocity * Math.exp(-(now - drag.time) / 75));
+    } else {
+      const dy = e.clientY - drag.y;
+      if (dy > 56 && dy > Math.abs(e.clientX - drag.x) * 1.4 && now >= transitionUntil) showPole();
     }
   }
   window.addEventListener('pointerup', stopDrag);
   window.addEventListener('pointercancel', stopDrag);
-  row.addEventListener('lostpointercapture', stopDrag);
+  row.addEventListener('lostpointercapture', e => {
+    if (e.target === row) stopDrag(e);
+  });
   window.addEventListener('blur', suspend);
-  page.addEventListener('touchstart', e => {
-    touch = e.touches.length === 1 ? e.touches[0] : null;
-  }, { passive: true });
-  page.addEventListener('touchcancel', () => { touch = null; }, { passive: true });
-  page.addEventListener('touchend', e => {
-    if (!touch || blocked() || bridge.busy || peel?.busy) return;
-    const dy = e.changedTouches[0].clientY - touch.clientY;
-    const dx = e.changedTouches[0].clientX - touch.clientX;
-    touch = null;
-    if (Math.hypot(dx, dy) > 10) cancelClick = true;
-    if (dy > 56 && dy > Math.abs(dx) * 1.4 && performance.now() >= transitionUntil) showPole();
-  }, { passive: true });
 
   document.addEventListener('keydown', e => {
     if (blocked() || e.defaultPrevented || e.metaKey || e.altKey || e.ctrlKey ||
@@ -231,15 +238,7 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
         if (!e.repeat) showPole();
       } else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && buttons.length) {
         e.preventDefault();
-        let i = buttons.indexOf(document.activeElement);
-        if (i < 0 && row.getBoundingClientRect) {
-          const mid = row.scrollLeft + row.clientWidth/2;
-          const distance = b => Math.abs(b.offsetLeft + b.offsetWidth/2 - mid);
-          i = buttons.indexOf(buttons.reduce((a,b) => distance(a) <= distance(b) ? a : b));
-        }
-        const target = i < 0 ? (dir === 1 ? 0 : last) : Math.max(0, Math.min(last, i + dir));
-        buttons[target].focus({ preventScroll: true });
-        buttons[target].scrollIntoView({ inline: 'center', block: 'nearest', behavior: motion() });
+        shift(dir, true);
       }
     } else if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown'].includes(e.key)) {
       e.preventDefault();
@@ -267,7 +266,7 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     get active() { return active; },
     show, updateEnd, suspend,
     setPeel(create) { peel = create(page, row); },
-    restoreFocus() { lastButton?.focus({ preventScroll: true }); },
+    restoreFocus() { loop.focus(lastButton); },
     onlyIndex() {
       onlyIndex = true;
       back.hidden = true;
@@ -276,24 +275,103 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
   };
 }
 
+/* One real button per project. Work in fractional tiles, so a resize keeps
+   the same spot. An item wraps only after its entire shadow leaves the mask. */
+function createStickerLoop(row, buttons, reduceMotion) {
+  const count = buttons.length;
+  const cursor = { position: 0 };
+  let pitch = 1;
+  let moving = false;
+  let stepTarget = null;
+  let focusing = false;
+  const wrap = n => n - count * Math.floor(n / count);
+  const offset = i => wrap(i - cursor.position + count / 2) - count / 2;
+
+  function paint() {
+    buttons.forEach((button, i) => {
+      button.style.transform = 'translate3d(' + offset(i) * pitch + 'px,0,0)';
+    });
+  }
+  function measure() {
+    if (!count || !row.clientWidth) return;
+    const width = buttons[0].getBoundingClientRect().width;
+    pitch = Math.max(width * 1.1, (row.clientWidth + width * 1.9) / count);
+    paint();
+  }
+  function stop() {
+    if (moving) window.gsap.killTweensOf(cursor);
+    moving = false;
+    stepTarget = null;
+  }
+  function set(position) {
+    stop();
+    if (!count) return;
+    cursor.position = wrap(position);
+    paint();
+  }
+  function glide(to, duration, step = false) {
+    stop();
+    if (reduceMotion()) return set(to);
+    moving = true;
+    if (step) stepTarget = to;
+    window.gsap.to(cursor, {
+      position: to, duration, ease: 'power2.out',
+      onUpdate: paint,
+      onComplete() {
+        moving = false;
+        stepTarget = null;
+        cursor.position = wrap(to);
+        paint();
+      }
+    });
+  }
+  function focus(button) {
+    focusing = true;
+    button?.focus({ preventScroll: true });
+    focusing = false;
+  }
+  row.addEventListener('focusin', event => {
+    if (focusing || !event.target.matches(':focus-visible')) return;
+    const i = buttons.indexOf(event.target);
+    if (i < 0) return;
+    const delta = offset(i);
+    if ((Math.abs(delta) + .55) * pitch > row.clientWidth / 2) {
+      glide(cursor.position + delta, .28);
+    }
+  });
+  function shift(dir, keyboard) {
+    if (count < 2) return;
+    const i = keyboard ? buttons.indexOf(document.activeElement) : -1;
+    const delta = i < 0 ? 0 : offset(i);
+    const at = Math.abs(delta) * pitch < row.clientWidth / 2
+      ? Math.round(cursor.position + delta) : Math.round(cursor.position);
+    // A rapid succession of arrows advances one slot per press, including
+    // the short step between the last and first stickers.
+    const target = (stepTarget ?? at) + dir;
+    if (keyboard) focus(buttons[wrap(target)]);
+    glide(target, .34, true);
+  }
+  function pan(dx) {
+    if (count > 1 && dx) set(cursor.position + dx / pitch);
+  }
+  function coast(velocity) {
+    if (count < 2 || reduceMotion()) return;
+    const distance = Math.max(-2.5, Math.min(2.5, velocity * 170 / pitch));
+    if (Math.abs(distance) > .025) glide(cursor.position + distance, .51);
+  }
+  function align(id) {
+    const i = buttons.findIndex(b => b.dataset.id === id);
+    if (i >= 0) set(i);
+  }
+  window.addEventListener('resize', measure);
+  measure();
+  return { align, pan, coast, shift, stop, focus };
+}
+
 /* Use the real artwork as the bridge from cylinder coordinates to the flat row.
    The page itself stays still. Only the stickers move and the scenery fades. */
-function createStickerBridge(panel, board, row, buttons) {
-  const original = buttons.slice();
+function createStickerBridge(panel, board, buttons) {
   let stop = null;
-  function align(id) {
-    const index = original.findIndex(button => button.dataset.id === id);
-    if (index < 0 || !row.clientWidth) return;
-    const middle = Math.floor(original.length / 2);
-    const start = (index - middle + original.length) % original.length;
-    // Rotate the existing nodes once, keeping all projects in their cyclic
-    // order. No clones in the focus order and no horizontal dead end at #9.
-    buttons.splice(0, buttons.length, ...original.slice(start), ...original.slice(0, start));
-    row.append(...buttons);
-    const item = buttons[middle].getBoundingClientRect();
-    const track = row.getBoundingClientRect();
-    row.scrollLeft += item.left + item.width / 2 - track.left - track.width / 2;
-  }
   function run(entering, source, id, duration, finish) {
     stop?.();
     const { frames, restore } = source;
@@ -321,7 +399,6 @@ function createStickerBridge(panel, board, row, buttons) {
       return anim.finished;
     };
     try {
-      if (entering) align(id);
       const frame = panel.getBoundingClientRect();
       const center = frame.width / 2;
       const promises = [animate(board, [
@@ -371,5 +448,5 @@ function createStickerBridge(panel, board, row, buttons) {
       complete();
     }
   }
-  return { align, run, finish() { stop?.(); }, get busy() { return !!stop; } };
+  return { run, finish() { stop?.(); }, get busy() { return !!stop; } };
 }
