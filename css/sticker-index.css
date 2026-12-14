@@ -49,29 +49,41 @@
   -webkit-tap-highlight-color: transparent;
 }
 .index-enter[hidden], .sticker-index [hidden] { display: none !important; }
+/* Fade the bottom of the scene into paper as the camera approaches the stop.
+   The veil never receives a drag, and the peel canvas stays above it. */
+.room-canvas::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 2;
+  height: calc(clamp(104px, 19vh, 186px) + env(safe-area-inset-bottom, 0px));
+  pointer-events: none;
+  opacity: var(--edge-reveal, 0);
+  background: linear-gradient(to bottom, transparent, rgb(255 255 255 / .18) 26%,
+    rgb(255 255 255 / .77) 58%, rgb(255 255 255 / .97) 82%, white);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 58%);
+  mask-image: linear-gradient(to bottom, transparent, #000 58%);
+}
 .index-enter {
   position: absolute;
   z-index: 6;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 42px;
-  padding: 0 18px;
-  font-size: 13px;
-  font-weight: 500;
-  background: rgba(255,255,255,.78);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border-radius: 32px;
+  bottom: calc(clamp(6px, 1.4vh, 16px) + env(safe-area-inset-bottom, 0px));
+  min-height: 44px;
+  padding-inline: 12px;
+  color: #65645f;
+  font: 400 12px/1.5 var(--font);
+  letter-spacing: .14em;
+  white-space: nowrap;
 }
-.index-enter:not([hidden]) { animation: index-invite 300ms ease-out both; }
-@keyframes index-invite { from {opacity:0;transform:translate(-50%,7px)} to {opacity:1;transform:translate(-50%,0)} }
-@media (prefers-reduced-motion:reduce){.index-enter:not([hidden]){animation:none}}
-.index-enter:hover { background: white; }
-.index-enter span { font-size: 17px; }
+.index-enter:focus-visible { outline: 1px solid currentColor; outline-offset: -4px; }
+@media (prefers-reduced-motion: no-preference) {
+  .index-enter:not([hidden]) { animation: index-invite .28s ease-out both; }
+  @keyframes index-invite { from {opacity:0} to {opacity:1} }
+}
 .index-row {
   position: relative;
   width: 100%;

@@ -15,7 +15,7 @@ import * as THREE from './three.module.js';
 import {
   stickerForgeModule, stickerOptions, stickerForgeMotion, runStickerForgePeelAndFall,
   beginStickerForgeClickSound, finishStickerForgeClickSound
-} from './sticker-peel.js';
+} from './sticker-peel.js?v=20261214-quiet';
 
 const gsap = window.gsap;
 const reducedMotion = () => window.__motionReduced?.() ?? false;
@@ -109,32 +109,14 @@ let dragging = null, dragMoved = false, downPos = { x: 0, y: 0 };
 // Three.js' transparent-object sort and caused angle-dependent popping.
 let foregroundSticker = null;
 let isPaused = false;
-// Desktop hover intent: wait briefly before centring a sticker so casually
-// crossing the pole does not make the camera chase every item.
-const HOVER_FOCUS_DELAY = 220;
 const CLICK_SLOP_PX = 10;
-let hoverFocusTimer = null;
-let hoverFocusTarget = null;
-let focusedSticker = null;
-let focusedPointer = null;
-// One-shot hint: until the visitor has clicked any sticker, periodically
-// wiggle a random visible one to suggest they're interactive. The flag is
-// persisted so the hint never replays for returning visitors.
-const HINT_KEY = 'sk_hint_done_v1';
-let hintTimer = null, hintActive = null, hintStart = 0;
 const DRAG_LIFT = 0.22;    // detached height after a deliberate peel
 const REST_LIFT = 0.025;   // depth-safe resting gap above the pole surface
-const FOCUS_LIFT = REST_LIFT + 0.11;
-let container, modalApi, tagEl, peeledStickerForDetail = null;
+let container, modalApi, peeledStickerForDetail = null;
 let stickerForge = null, stickerForgeHost = null, stickerForgeTarget = null;
 let stickerForgeFallOffset = null;
-let stickerForgeHoverScale = 1;
 let stickerForgeEntry = null, stickerForgeTimeline = null, stickerForgeGeneration = 0;
-let stickerForgeScaleTween = null;
 let stickerForgeDisplay = null;
-let stickerForgeEntranceDuration = 720;
-let stickerForgeBounds = null;
-let stickerForgeFallRoom = false;
 let loaderStickerForge = null;
 let loaderStickerForgeTimeline = null;
 let loaderStickerForgePromise = null;
@@ -146,7 +128,7 @@ let onProgressCb = null, onReadyCb = null;
 let mgrBusy = false, stickersAdded = false, stickerDataReady = false, revealed = false;
 // The canvas is intentionally inert through resource loading and the intro
 // reveal. On a first visit, early pointer events can otherwise combine an
-// unfinished camera orbit with hover focus and a click-to-peel gesture.
+// unfinished camera orbit with a click-to-peel gesture.
 let interactionsReady = false;
 let _revealPose = null;
 const loadMgr = new THREE.LoadingManager();
@@ -436,7 +418,6 @@ export function initRoom(opts) {
   modalApi  = opts.modalApi;
   onProgressCb = opts.onProgress || null;
   onReadyCb    = opts.onReady    || null;
-  tagEl     = document.getElementById('sticker-tag');
   scene = new THREE.Scene();
 
   // High-contrast directional and ambient light rig (lower ambient, stronger key)
@@ -510,22 +491,28 @@ function setupEnvironment() {
 }
 
 let atLowerEdge = false;
+let edgeReveal = 0;
 function baseCam() {
-  // Narrow-screen padding: pull the camera back so the pole never touches
-  // the viewport edge (~CFG.sidePadPx of padding both sides).
   const w = Math.max(1, container.clientWidth);
-  const aspect = camera.aspect;
-  const halfTan = Math.tan((camera.fov * Math.PI / 180) / 2);
-  const padFrac = CFG.sidePadPx / w;
-  const minZ = CFG.poleRadius / ((1 - 2 * padFrac) * halfTan * aspect);
-  const dist = Math.max(CFG.camZDefault, minZ);
-  // How far up/down we can pan before the pole top/bottom enters the frame.
-  const halfH = dist * halfTan;
-  const safe = Math.max(0, CFG.poleHeight / 2 - halfH - 0.5);
-  viewY = clamp(viewY, -safe, safe);
-  // The final authored project is at -7.8, just above the hard stop (-8).
-  // Use the live camera position so a past hover cannot arm the transition.
-  const bottom = viewY <= -Math.min(CFG.viewYRange - .2, safe) + .05;
+  const halfTan = Math.tan(camera.fov * Math.PI / 360);
+  // On tall phones, relax the side padding before sacrificing the last
+  // projects to an early vertical clamp.
+  const width = Math.max(1, w - 2 * CFG.sidePadPx);
+  const fit = CFG.poleRadius * w / (width * halfTan * camera.aspect);
+  const farthest = (CFG.poleHeight / 2 - CFG.viewYRange - .5) / halfTan;
+  const dist = clamp(fit, CFG.camZDefault, farthest);
+  viewY = clamp(viewY, -CFG.viewYRange, CFG.viewYRange);
+
+  // The last project is at -7.8. The feather follows the actual camera,
+  // so reversing a drag also reverses the fade without a second animation.
+  const remaining = viewY + CFG.viewYRange - .2;
+  const bottom = remaining <= .05;
+  const t = clamp(1 - (remaining - .05) / 1.45, 0, 1);
+  const opacity = Math.round(t * t * (3 - 2 * t) * 100) / 100;
+  if (opacity !== edgeReveal) {
+    edgeReveal = opacity;
+    container.style.setProperty('--edge-reveal', String(opacity));
+  }
   if (bottom !== atLowerEdge) {
     atLowerEdge = bottom;
     window.dispatchEvent(new CustomEvent('room:bottom', { detail: bottom }));
@@ -539,22 +526,6 @@ function baseCam() {
     Math.cos(cameraAngle) * dist
   );
   camera.lookAt(0, viewY, 0);
-}
-
-// Largest |viewY| that keeps the pole top/bottom out of frame, given the
-// current viewport. On wide desktops this is generous (~5); on narrow phones
-// the camera gets pulled back, the visible world half-height grows, and this
-// shrinks (often 1–3). Callers use it to decide whether to snap the camera
-// vertically onto a sticker.
-function safeViewYRange() {
-  const w = Math.max(1, container.clientWidth);
-  const aspect = camera.aspect;
-  const halfTan = Math.tan((camera.fov * Math.PI / 180) / 2);
-  const padFrac = CFG.sidePadPx / w;
-  const minZ = CFG.poleRadius / ((1 - 2 * padFrac) * halfTan * aspect);
-  const dist = Math.max(CFG.camZDefault, minZ);
-  const halfH = dist * halfTan;
-  return Math.max(0, CFG.poleHeight / 2 - halfH - 0.5);
 }
 
 /* ============ POLE ============ */
@@ -671,7 +642,6 @@ export function addStickers(list) {
     console.error('[room3d] STICKERS_DATA missing/empty:', list);
     return;
   }
-  const firstStickerBatch = !stickersAdded;
   const isPhone = (container.clientWidth || window.innerWidth) < 720;
   // Keep the two families visually close without letting extreme image ratios
   // create oversized banners. The value is the target maximum world dimension.
@@ -834,16 +804,12 @@ export function addStickers(list) {
     // coordinates are authored in defaultLayout below. Start visibly away
     // from the final composition so the intro orbit has a real, smooth arc.
     _revealPose = { angle: best.angle, y: best.y };
-    const safe = safeViewYRange();
     cameraAngle = _revealPose.angle - 0.58;
-    viewY = clamp(_revealPose.y + 1.15, -safe, safe);
+    viewY = clamp(_revealPose.y + 1.15, -CFG.viewYRange, CFG.viewYRange);
   }
   renderOnce();
   stickersAdded = true;
   maybeReveal();
-  // Kick off the click-hint loop on first paint (unless the visitor has
-  // already tapped a sticker in a previous session).
-  if (firstStickerBatch) scheduleHint(2500);
 }
 
 // The homepage waits for both project data and the IP manifest to be
@@ -852,78 +818,6 @@ export function addStickers(list) {
 export function finishStickerRegistration() {
   stickerDataReady = true;
   maybeReveal();
-}
-
-/* ============ CLICK HINT ============ */
-// Picks a random sticker currently in the front 180° arc and rocks it
-// gently in place to suggest stickers are clickable. Cancels on any user
-// gesture; never replays once a sticker has been opened.
-function hintDone() {
-  try { return localStorage.getItem(HINT_KEY) === '1'; } catch (_) { return false; }
-}
-function scheduleHint(delayMs) {
-  if (hintDone()) return;
-  clearTimeout(hintTimer);
-  hintTimer = setTimeout(playHint, delayMs);
-}
-function stopHint() {
-  clearTimeout(hintTimer); hintTimer = null;
-  if (hintActive) {
-    // Snap the borrowed sticker back to its true theta + lift.
-    hintActive.theta = hintActive._hintTheta;
-    hintActive.lift  = REST_LIFT;
-    rebuild(hintActive);
-    hintActive = null;
-  }
-}
-function pickHintCandidate() {
-  const HALF = Math.PI / 2;
-  const front = stickers
-    .filter(s => s.mesh.visible)
-    .map(s => {
-      let d = s.theta - cameraAngle;
-      while (d >  Math.PI) d -= 2 * Math.PI;
-      while (d < -Math.PI) d += 2 * Math.PI;
-      return { s, d: Math.abs(d) };
-    })
-    .filter(x => x.d <= HALF)
-    .sort((a, b) => a.d - b.d);
-  if (!front.length) return null;
-  // Bias toward whichever sticker is closest to the camera's current forward
-  // direction — pick from the nearest two so it doesn't always wiggle the
-  // exact same one when the camera is stationary.
-  const pool = front.slice(0, Math.min(2, front.length));
-  return pool[Math.floor(Math.random() * pool.length)].s;
-}
-function playHint() {
-  if (hintDone() || rotating || dragging || !revealed) { scheduleHint(2000); return; }
-  const s = pickHintCandidate();
-  if (!s) { scheduleHint(2000); return; }
-  hintActive = s;
-  hintActive._hintTheta = s.theta;
-  hintStart = performance.now();
-  // The animation runs inside the main render loop via stepHint(); see
-  // animate(). We only kick off here and queue the next firing.
-  scheduleHint(2400);
-}
-function stepHint() {
-  if (!hintActive) return;
-  const DURATION = 1100;        // total wiggle length (ms)
-  const t = (performance.now() - hintStart) / DURATION;
-  if (t >= 1) {
-    // Restore and clear; next firing already scheduled in playHint().
-    hintActive.theta = hintActive._hintTheta;
-    hintActive.lift  = REST_LIFT;
-    rebuild(hintActive);
-    hintActive = null;
-    return;
-  }
-  // Decaying sine — ~2.5 oscillations, amplitude shrinks to zero.
-  const decay = Math.pow(1 - t, 1.2);
-  const swing = Math.sin(t * Math.PI * 2 * 2.5) * 0.06 * decay; // radians
-  hintActive.theta = hintActive._hintTheta + swing;
-  hintActive.lift  = REST_LIFT + 0.18 * decay; // small bob off the surface
-  rebuild(hintActive);
 }
 
 // Find the camera angle whose ±90° front-arc covers the most stickers, and
@@ -1192,11 +1086,6 @@ function bindEvents() {
     if (!interactionsReady) return;
     onMove(event);
   });
-  el.addEventListener('pointerdown', () => {
-    // Clear any hover intent synchronously, before pointer capture and click
-    // handling. This prevents a pending hover timer from firing mid-peel.
-    cancelHoverFocus();
-  }, { capture: true });
   window.addEventListener('pointerup', onUp);
   el.addEventListener('pointercancel', (e) => onUp(e, true));
   el.addEventListener('lostpointercapture', (e) => {
@@ -1209,11 +1098,7 @@ function bindEvents() {
     if (document.hidden && (dragging || rotating)) onUp({}, true);
   });
   window.addEventListener('resize', onResize);
-  el.addEventListener('pointerleave', () => {
-    hideTag();
-    cancelHoverFocus();
-    clearFocusedSticker();
-  });
+  el.addEventListener('pointerleave', () => { el.style.cursor = ''; });
   // The page owns wheel navigation across the pole, the progress marks and the index.
 }
 function setPointer(e) {
@@ -1254,45 +1139,21 @@ function pickStickerByAlpha() {
   return null;
 }
 function onDown(e) {
-  if (!interactionsReady) return;
+  if (!interactionsReady || peeledStickerForDetail) return;
+  renderer.domElement.style.cursor = '';
   // Recover defensively if the browser swallowed the previous gesture's
   // ending event. A new gesture must never inherit a curled sticker state.
   if (dragging || rotating) onUp(e, true);
-  // Any pointer activity dismisses the wiggle hint for this session; if the
-  // visitor actually opens a sticker we'll persist it (see onUp).
-  stopHint();
-  // A fresh gesture takes control from hover focus or the previous glide.
+  // A direct gesture interrupts the previous camera movement.
   killCameraInertia();
   if (_rotAnim) { _rotAnim.kill(); _rotAnim = null; }
   if (_yAnim) { _yAnim.kill(); _yAnim = null; }
   setPointer(e);
   raycaster.setFromCamera(pointer, camera);
-  const roomRect = container.getBoundingClientRect();
-  const pointX = e.clientX - roomRect.left;
-  const pointY = e.clientY - roomRect.top;
-  const forgeOwnsHit = stickerForgeEntry && stickerForgeBounds
-    && stickerForgeHost?.style.display !== 'none'
-    && pointX >= stickerForgeBounds.left && pointX <= stickerForgeBounds.left + stickerForgeBounds.width
-    && pointY >= stickerForgeBounds.top && pointY <= stickerForgeBounds.top + stickerForgeBounds.height;
-  // The source mesh is hidden while Sticker Forge renders the peeled sheet;
-  // continue treating that on-screen sheet as the draggable/clickable target.
-  const picked = forgeOwnsHit ? stickerForgeEntry : pickStickerByAlpha();
+  const picked = pickStickerByAlpha();
   downPos = { x: e.clientX, y: e.clientY };
   try { renderer.domElement.setPointerCapture(e.pointerId); } catch (err) {}
   if (picked) {
-    // A click owns the gesture from its first frame. Cancel hover entrance,
-    // contextual focus and any camera tween before starting the peel so the
-    // same sticker cannot also enter the centre-focus animation.
-    cancelHoverFocus();
-    clearFocusedSticker();
-    hideTag();
-    stickerForgeScaleTween?.kill();
-    stickerForgeScaleTween = null;
-    stickerForgeTimeline?.kill();
-    stickerForgeTimeline = null;
-    if (stickerForgeEntry === picked && peeledStickerForDetail !== picked) hideStickerForge(picked);
-    if (_rotAnim) { _rotAnim.kill(); _rotAnim = null; }
-    if (_yAnim) { _yAnim.kill(); _yAnim = null; }
     dragging = picked;
     // Initial illustration ordering is intentionally bottom-weighted, but any
     // direct drag promotes the picked sticker into the shared foreground stack.
@@ -1325,8 +1186,6 @@ function onDown(e) {
     return;
   }
   // empty space (or click landed on the pole / back-side sticker) -> spin & pan
-  cancelHoverFocus();
-  clearFocusedSticker();
   rotateMoved = false;
   rotating = {
     startX: e.clientX,
@@ -1349,7 +1208,15 @@ function onMove(e) {
     onUp(e, true);
     return;
   }
-  updateHoverTag(e);
+  // Hover gives a cursor cue only. A pointer crossing a sticker must never
+  // promote it, move the camera, or start the peel renderer.
+  if (!rotating && !dragging) {
+    if (e.pointerType === 'touch' || peeledStickerForDetail) return;
+    setPointer(e);
+    raycaster.setFromCamera(pointer, camera);
+    renderer.domElement.style.cursor = pickStickerByAlpha() ? 'pointer' : '';
+    return;
+  }
   if (rotating) {
     const now = performance.now();
     const dx = e.clientX - rotating.startX;
@@ -1359,7 +1226,7 @@ function onMove(e) {
     const anglePerPx = -(Math.PI * 2 * turns) / Math.max(1, window.innerWidth);
     cameraAngle = rotating.baseRot + dx * anglePerPx;
     // Vertical pan works for both mouse and touch — baseCam() clamps viewY
-    // to the safe range. Touch keeps a little more gain because finger travel
+    // to the pan range. Touch keeps a little more gain because finger travel
     // is shorter than mouse travel.
     const gain = rotating.touch ? PAN_GAIN_TOUCH : PAN_GAIN_MOUSE;
     viewY = clamp(rotating.baseY + dy * gain, -CFG.viewYRange, CFG.viewYRange);
@@ -1379,7 +1246,6 @@ function onMove(e) {
     rotating.lastAt = now;
     return;
   }
-  if (!dragging) return;
   const pointerTravel = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
   if (pointerTravel > CLICK_SLOP_PX) dragMoved = true;
   dragging._targetPeel = 0;
@@ -1458,7 +1324,6 @@ function onUp(e = {}, cancelled = false) {
       if (release.touch) {
         const direction = downPos.y < window.innerHeight * 0.5 ? -1 : 1;
         window.dispatchEvent(new CustomEvent('room:projectstep', { detail: direction }));
-        scheduleHint(3000);
         return;
       }
       const now = performance.now();
@@ -1466,18 +1331,13 @@ function onUp(e = {}, cancelled = false) {
         lastTapAt = 0;
         const target = densestPose();
         if (target) {
-          const safe = safeViewYRange();
-          const targetY = clamp(target.y, -safe, safe);
           tweenCameraAngle(target.angle, 520);
-          tweenViewY(targetY, 520);
+          tweenViewY(target.y, 520);
         }
       } else {
         lastTapAt = now;
       }
     }
-    // Empty-space tap/drag finished without opening anything — resume the
-    // hint loop after a quiet beat so it doesn't fire on top of the user.
-    scheduleHint(3000);
     return;
   }
   if (!dragging) return;
@@ -1489,9 +1349,6 @@ function onUp(e = {}, cancelled = false) {
     savePos(released.data.id, released.theta, released.y);
   }
   else if (!cancelled && modalApi && modalApi.open) {
-    // First sticker tap — dismiss the click-hint loop permanently.
-    try { localStorage.setItem(HINT_KEY, '1'); } catch (_) {}
-    stopHint();
     dragging = null;
     finishPeelAudio(false);
     animateStickerPeelToDetail(released);
@@ -1556,61 +1413,9 @@ function onUp(e = {}, cancelled = false) {
   }
 }
 
-
-
-
-function updateHoverTag(e) {
-  if (!tagEl) return;
-  if (!interactionsReady) { hideTag(); return; }
-  // Keep pointer-up over the peeled sticker from starting a second hover
-  // entrance while the click-to-detail peel is already running.
-  if (peeledStickerForDetail) { hideTag(); cancelHoverFocus(); return; }
-  if (dragging || rotating) { hideTag(); cancelHoverFocus(); return; }
-  setPointer(e);
-  raycaster.setFromCamera(pointer, camera);
-  const picked = pickStickerByAlpha();
-  if (picked) {
-    if (focusedSticker && focusedSticker !== picked) clearFocusedSticker();
-    if (focusedSticker === picked) updateFocusedTag();
-    else showTag(picked.data.name, e.clientX, e.clientY);
-    scheduleHoverFocus(picked, e);
-  } else if (focusedSticker && focusedPointer
-    && Math.hypot(e.clientX - focusedPointer.x, e.clientY - focusedPointer.y) < 52) {
-    // Camera motion can move the focused sticker away from a stationary
-    // pointer. Keep its anchored label until the user deliberately moves on.
-    updateFocusedTag();
-  } else {
-    clearFocusedSticker();
-    hideTag();
-    cancelHoverFocus();
-  }
-}
-function scheduleHoverFocus(entry, event) {
-  if (!interactionsReady || (event.pointerType !== 'mouse' && event.pointerType !== 'pen')) return;
-  if (hoverFocusTarget === entry) return;
-  cancelHoverFocus();
-  hoverFocusTarget = entry;
-  const pointerAtIntent = { x: event.clientX, y: event.clientY };
-  hoverFocusTimer = setTimeout(() => {
-    hoverFocusTimer = null;
-    if (!interactionsReady || dragging || rotating || hoverFocusTarget !== entry) return;
-    focusedSticker = entry;
-    focusedPointer = pointerAtIntent;
-    tagEl.classList.add('anchored');
-    window.dispatchEvent(new CustomEvent('room:stickerfocus', {
-      detail: { id: entry.data.id, kind: entry.data.kind || 'project', sticker: entry.data }
-    }));
-    const safe = safeViewYRange();
-    tweenCameraAngle(entry.theta, 480);
-    if (Math.abs(entry.y) <= safe) tweenViewY(entry.y, 480);
-    gsap.delayedCall(reducedMotion() ? 0 : 0.5, () => {
-      if (focusedSticker === entry && hoverFocusTarget === entry && !dragging) animateHoverFocus(entry);
-    });
-  }, HOVER_FOCUS_DELAY);
-}
 const _forgeWorld = new THREE.Vector3();
 const _forgeSurface = { pos: new THREE.Vector3(), normal: new THREE.Vector3() };
-function forgeProject(theta, y, xOffset = 0, yOffset = 0, lift = FOCUS_LIFT) {
+function forgeProject(theta, y, xOffset = 0, yOffset = 0, lift = REST_LIFT) {
   getPoleSurface(theta + xOffset / CFG.poleRadius, y + yOffset, _forgeSurface, lift);
   _forgeWorld.copy(_forgeSurface.pos).project(camera);
   const rect = container.getBoundingClientRect();
@@ -1619,7 +1424,7 @@ function forgeProject(theta, y, xOffset = 0, yOffset = 0, lift = FOCUS_LIFT) {
     y: (0.5 - _forgeWorld.y * 0.5) * rect.height
   };
 }
-function positionStickerForge(entry, allowFall = stickerForgeFallRoom, syncDisplay = true) {
+function positionStickerForge(entry) {
   if (!stickerForgeTarget || !entry || !container) return;
   const h = entry.S / Math.max(entry.aspect || 1, 0.01);
   const lift = entry.lift ?? REST_LIFT;
@@ -1635,37 +1440,16 @@ function positionStickerForge(entry, allowFall = stickerForgeFallRoom, syncDispl
   // sticker inside Sticker Forge's scene. Oversized canvases hit GPU limits
   // and create the rectangular crop seen on tall portrait stickers.
   const rect = container.getBoundingClientRect();
-  if (allowFall) {
-    stickerForgeTarget.style.left = '0px';
-    stickerForgeTarget.style.top = '0px';
-    stickerForgeTarget.style.width = `${rect.width}px`;
-    stickerForgeTarget.style.height = `${rect.height}px`;
-    stickerForgeTarget.style.transform = 'none';
-    stickerForgeFallOffset = {
-      x: (center.x - rect.width / 2) * 2 / rect.height,
-      y: (rect.height / 2 - center.y) * 2 / rect.height,
-      rotation: rotation * Math.PI / 180
-    };
-  } else {
-    const canvasWidth = width * 1.5;
-    const canvasHeight = height * 1.5;
-    stickerForgeTarget.style.left = `${center.x - canvasWidth / 2}px`;
-    stickerForgeTarget.style.top = `${center.y - canvasHeight / 2}px`;
-    stickerForgeTarget.style.width = `${canvasWidth}px`;
-    stickerForgeTarget.style.height = `${canvasHeight}px`;
-    stickerForgeTarget.style.transform = `rotate(${rotation}deg) scale(${stickerForgeHoverScale})`;
-    stickerForgeFallOffset = null;
-  }
-  const radians = rotation * Math.PI / 180;
-  const boundWidth = Math.abs(width * Math.cos(radians)) + Math.abs(height * Math.sin(radians));
-  const boundHeight = Math.abs(width * Math.sin(radians)) + Math.abs(height * Math.cos(radians));
-  stickerForgeBounds = {
-    left: center.x - boundWidth / 2,
-    top: center.y - boundHeight / 2,
-    width: boundWidth,
-    height: boundHeight
+  stickerForgeTarget.style.left = '0px';
+  stickerForgeTarget.style.top = '0px';
+  stickerForgeTarget.style.width = `${rect.width}px`;
+  stickerForgeTarget.style.height = `${rect.height}px`;
+  stickerForgeFallOffset = {
+    x: (center.x - rect.width / 2) * 2 / rect.height,
+    y: (rect.height / 2 - center.y) * 2 / rect.height,
+    rotation: rotation * Math.PI / 180
   };
-  if (syncDisplay && !(_rotAnim || _yAnim || _inertiaAnim) && stickerForge && (!stickerForgeDisplay
+  if (!(_rotAnim || _yAnim || _inertiaAnim) && stickerForge && (!stickerForgeDisplay
     || Math.abs(stickerForgeDisplay.width - width) > 1.5
     || Math.abs(stickerForgeDisplay.height - height) > 1.5)) {
     stickerForgeDisplay = { width, height };
@@ -1742,11 +1526,9 @@ export async function peelLoaderLogo() {
   })();
   return loaderStickerForgePromise;
 }
-async function showStickerForge(entry, { allowFall = false, preserveBase = false, quality = null } = {}) {
-  const renderQuality = quality || (allowFall ? 'low' : 'high');
+async function showStickerForge(entry) {
   ensureStickerForgeLayer();
   const generation = ++stickerForgeGeneration;
-  stickerForgeFallRoom = allowFall;
   stickerForgeTimeline?.kill();
   stickerForgeTimeline = null;
   stickerForgeHost.style.display = 'block';
@@ -1754,27 +1536,23 @@ async function showStickerForge(entry, { allowFall = false, preserveBase = false
   stickerForgeTarget.style.display = 'block';
   positionStickerForge(entry);
   const forge = await stickerForgeModule();
-  stickerForgeEntranceDuration = forge.STICKER_ENTRANCE_DURATION_MS || 720;
   if (generation !== stickerForgeGeneration) return false;
   const src = await resolveStickerForgeImage(entry.data.sticker);
   if (generation !== stickerForgeGeneration) return false;
   if (!stickerForge) {
     stickerForge = await forge.createSticker(stickerForgeTarget,
-      stickerOptions(src, stickerForgeDisplay || undefined, renderQuality));
+      stickerOptions(src, stickerForgeDisplay || undefined));
   } else if (stickerForgeSource !== src) {
     await stickerForge.setSource({ type: 'image', src, padding: 0 });
   }
   if (generation !== stickerForgeGeneration) return false;
-  stickerForge.setOptions({ quality: renderQuality });
   stickerForgeSource = src;
   stickerForgeEntry = entry;
   positionStickerForge(entry);
-  stickerForgeTarget.style.opacity = preserveBase ? '0' : '1';
+  stickerForgeTarget.style.opacity = '1';
   if (entry.mesh.material.uniforms.stickerOpacity) entry.mesh.material.uniforms.stickerOpacity.value = 1;
-  if (!preserveBase) {
-    entry.mesh.visible = false;
-    if (entry.shMesh) entry.shMesh.visible = false;
-  }
+  entry.mesh.visible = false;
+  if (entry.shMesh) entry.shMesh.visible = false;
   return true;
 }
 let stickerForgeSource = null;
@@ -1808,8 +1586,6 @@ function hideStickerForge(entry = stickerForgeEntry, keepOriginalHidden = false)
   ++stickerForgeGeneration;
   stickerForgeTimeline?.kill();
   stickerForgeTimeline = null;
-  stickerForgeScaleTween?.kill();
-  stickerForgeScaleTween = null;
   if (stickerForge) stickerForge.reset();
   if (stickerForgeTarget) {
     stickerForgeTarget.style.opacity = '1';
@@ -1817,10 +1593,6 @@ function hideStickerForge(entry = stickerForgeEntry, keepOriginalHidden = false)
   }
   if (stickerForgeHost) stickerForgeHost.style.display = 'none';
   stickerForgeFallOffset = null;
-  stickerForgeHoverScale = 1;
-  // Keep the last explicitly selected quality while hidden. Switching back to
-  // high quality here needlessly rebuilds the shadow map after every hover.
-  stickerForgeFallRoom = false;
   if (entry && !keepOriginalHidden) {
     if (entry.mesh.material.uniforms.stickerOpacity) entry.mesh.material.uniforms.stickerOpacity.value = 1;
     entry.mesh.visible = true;
@@ -1828,81 +1600,13 @@ function hideStickerForge(entry = stickerForgeEntry, keepOriginalHidden = false)
   }
   if (!keepOriginalHidden) stickerForgeEntry = null;
 }
-async function animateHoverFocus(entry) {
-  if (!entry || entry.detached || !entry.mesh.visible) return;
-  let ready = false;
-  // Hide the cylinder sticker for the entire Forge entrance. It is restored
-  // only during the short cross-fade back after the motion has completed.
-  try { ready = await showStickerForge(entry, { quality: 'low' }); }
-  catch (error) {
-    if (peeledStickerForDetail === entry) return;
-    console.error('[Sticker Forge] Could not prepare hover animation:', error);
-    hideStickerForge(entry);
-    return;
-  }
-  if (peeledStickerForDetail === entry) return;
-  if (!ready || focusedSticker !== entry || (hoverFocusTarget !== entry && focusedPointer !== null)) {
-    hideStickerForge(entry);
-    return;
-  }
-  stickerForge.reset();
-  // Sticker Forge's entrance shader starts at 60% scale. Compensate on the
-  // transparent overlay so the first visible frame matches the cylinder
-  // sticker, then ease the compensation away with the entrance.
-  stickerForgeHoverScale = 1 / 0.6;
-  positionStickerForge(entry, false);
-  stickerForgeTarget.style.opacity = '1';
-  // The hover state only borrows Sticker Forge's final spring/laser entrance;
-  // it does not run the peel and reattach sequence.
-  stickerForge.reappear();
-  const scaleCompensation = { value: stickerForgeHoverScale };
-  stickerForgeScaleTween?.kill();
-  stickerForgeScaleTween = gsap.to(scaleCompensation, {
-    value: 1,
-    duration: reducedMotion() ? 0 : stickerForgeEntranceDuration / 1000,
-    ease: 'power2.out',
-    overwrite: 'auto',
-    onUpdate: () => {
-      stickerForgeHoverScale = scaleCompensation.value;
-      positionStickerForge(entry, false, false);
-    },
-    onComplete: () => {
-      stickerForgeHoverScale = 1;
-      positionStickerForge(entry, false);
-      stickerForgeScaleTween = null;
-    }
-  });
-  gsap.delayedCall(reducedMotion() ? 0 : stickerForgeEntranceDuration / 1000 + 0.08, () => {
-    if (focusedSticker === entry && stickerForgeEntry === entry) blendStickerForgeBack(entry);
-  });
-}
-function blendStickerForgeBack(entry) {
-  if (!stickerForgeTarget) {
-    hideStickerForge(entry);
-    return;
-  }
-  const blend = { value: 0 };
-  entry.mesh.visible = true;
-  stickerForgeTimeline = gsap.to(blend, {
-    value: 1,
-    duration: reducedMotion() ? 0 : 0.18,
-    ease: 'power1.out',
-    onUpdate: () => {
-      stickerForgeTarget.style.opacity = String(1 - blend.value);
-    },
-    onComplete: () => {
-      if (entry.shMesh) entry.shMesh.visible = true;
-      hideStickerForge(entry);
-    }
-  });
-}
 async function animateStickerPeelToDetail(entry) {
   let clickPeelAudio = beginStickerForgeClickSound(stickerForge);
   peeledStickerForDetail = entry;
   clearTimeout(peelDetailOpenTimer);
   peelDetailOpenTimer = setTimeout(() => openPeeledDetail(entry), 2800);
   let ready = false;
-  try { ready = await showStickerForge(entry, { allowFall: true }); }
+  try { ready = await showStickerForge(entry); }
   catch (error) {
     console.error('[Sticker Forge] Could not prepare peel animation:', error);
     hideStickerForge(entry);
@@ -1957,46 +1661,6 @@ function restorePeeledSticker() {
     onUpdate: () => rebuild(entry)
   });
 }
-function cancelHoverFocus() {
-  clearTimeout(hoverFocusTimer);
-  hoverFocusTimer = null;
-  hoverFocusTarget = null;
-}
-function clearFocusedSticker() {
-  const previous = focusedSticker;
-  focusedSticker = null;
-  focusedPointer = null;
-  if (tagEl) tagEl.classList.remove('anchored');
-  if (previous) {
-    if (stickerForgeEntry === previous && peeledStickerForDetail !== previous) hideStickerForge(previous);
-    gsap.killTweensOf(previous, 'peel,peelTension,lift');
-    previous.peel = 0;
-    previous.peelTension = 0;
-    previous.peelEdge = null;
-    rebuild(previous);
-    setFocusedStickerLift(previous, false);
-    window.dispatchEvent(new CustomEvent('room:stickerblur', {
-      detail: { id: previous.data.id, kind: previous.data.kind || 'project' }
-    }));
-  }
-}
-function setFocusedStickerLift(entry, lifted) {
-  if (!entry || entry.detached || dragging === entry) return;
-  // The last focused/dragged sticker keeps the one shared foreground slot.
-  // Depth testing must remain enabled: the pole then hides the sticker as it
-  // rotates to the back, while renderOrder still places it above other
-  // transparent stickers on the visible face.
-  if (lifted) promoteSticker(entry);
-  gsap.killTweensOf(entry, 'lift');
-  gsap.to(entry, {
-    lift: lifted || foregroundSticker === entry ? FOCUS_LIFT : REST_LIFT,
-    duration: reducedMotion() ? 0 : (lifted ? 0.26 : 0.2),
-    ease: lifted ? 'power3.out' : 'power2.out',
-    overwrite: 'auto',
-    onUpdate: () => rebuild(entry),
-  });
-}
-
 function promoteSticker(entry) {
   if (!entry) return;
   if (foregroundSticker && foregroundSticker !== entry) {
@@ -2016,49 +1680,17 @@ function promoteSticker(entry) {
   entry.mesh.renderOrder = 10000;
   entry.mesh.material.depthTest = true;
 }
-const _tagSurface = { pos: new THREE.Vector3(), normal: new THREE.Vector3() };
-const _tagProjected = new THREE.Vector3();
-function updateFocusedTag() {
-  if (!focusedSticker || !tagEl) return;
-  getPoleSurface(focusedSticker.theta, focusedSticker.y, _tagSurface, focusedSticker.lift + 0.04);
-  _tagProjected.copy(_tagSurface.pos).project(camera);
-  showTag(
-    focusedSticker.data.name,
-    (_tagProjected.x * 0.5 + 0.5) * container.clientWidth,
-    (-_tagProjected.y * 0.5 + 0.5) * container.clientHeight
-  );
-}
-function showTag(text, x, y) {
-  tagEl.textContent = text;
-  tagEl.style.left = x + 'px';
-  tagEl.style.top  = y + 'px';
-  tagEl.classList.add('visible');
-}
-function hideTag() { if (tagEl) tagEl.classList.remove('visible'); }
-
 /* ============ PROJECT NAVIGATION ============ */
 // This only moves the camera. Sticker placement, peeling, reflection, sound
 // and empty-space drag inertia all remain independent from navigation focus.
 export function focusProject(id) {
-  if (!interactionsReady) return false;
-  if (dragging || rotating) return false;
+  if (isPoleBusy()) return false;
   const target = stickers.find(s => s.data.id === id && s.data.kind !== 'illustration-ip');
   if (!target) return false;
-  stopHint();
-  cancelHoverFocus();
-  clearFocusedSticker();
-  hideTag();
-  focusedSticker = target;
-  setFocusedStickerLift(target, true);
-  window.dispatchEvent(new CustomEvent('room:stickerfocus', {
-    detail: { id: target.data.id, kind: target.data.kind || 'project', sticker: target.data }
-  }));
-  const safe = safeViewYRange();
+  renderer.domElement.style.cursor = '';
+  promoteSticker(target);
   tweenCameraAngle(target.theta, 560);
-  tweenViewY(clamp(target.y, -safe, safe), 560);
-  gsap.delayedCall(reducedMotion() ? 0 : 0.58, () => {
-    if (focusedSticker === target && !dragging) animateHoverFocus(target);
-  });
+  tweenViewY(target.y, 560);
   return true;
 }
 
@@ -2066,10 +1698,7 @@ export function focusProject(id) {
 // with the same images on the index. IP artwork fades with the scenery.
 export function captureIndexPose() {
   if (!interactionsReady || dragging || rotating || peeledStickerForDetail) return null;
-  stopHint();
-  cancelHoverFocus();
-  clearFocusedSticker();
-  hideTag();
+  renderer.domElement.style.cursor = '';
   killCameraInertia();
   _rotAnim?.kill(); _rotAnim = null;
   _yAnim?.kill(); _yAnim = null;
@@ -2104,7 +1733,7 @@ export function captureIndexPose() {
   }};
 }
 export function reachPoleEnd() {
-  if (interactionsReady && !dragging && !rotating) tweenViewY(-Math.min(CFG.viewYRange, safeViewYRange()), 420);
+  if (!isPoleBusy()) tweenViewY(-CFG.viewYRange, 420);
 }
 export function isPoleBusy() { return !!(dragging || rotating || peeledStickerForDetail || !interactionsReady); }
 
@@ -2126,11 +1755,9 @@ function animate() {
   stickerTimeUniform.value = reducedMotion() ? 0 : performance.now() * 0.001;
 
   syncFlatToView();
-  stepHint();
   stepAppears();
   stepDragFollow();
   baseCam();
-  updateFocusedTag();
   renderer.render(scene, camera);
 }
 export function pause()  { isPaused = true; }
@@ -2199,9 +1826,8 @@ function startReveal() {
   resume(); // 渲染循环在白屏期间是暂停的，揭幕时恢复
   if (onReadyCb) onReadyCb();
   if (_revealPose) {
-    const safe = safeViewYRange();
     tweenCameraAngle(_revealPose.angle, 1350);
-    tweenViewY(clamp(_revealPose.y, -safe, safe), 1350);
+    tweenViewY(_revealPose.y, 1350);
   }
   // 树影光斑像阳光一样渐亮；GSAP 统一 easing 与中断覆盖。
   const t0 = performance.now();
@@ -2216,7 +1842,7 @@ function startReveal() {
     s._appearAt = t0 + 180 + i * 42;
   });
   // Enable pointer gestures only after the final staggered sticker entrance
-  // has completed, so a first click cannot race the reveal/hover animations.
+  // has completed, so a first click cannot race the reveal.
   const lastStickerDelay = 180 + Math.max(0, stickers.length - 1) * 42;
   setTimeout(() => {
     if (revealed) interactionsReady = true;

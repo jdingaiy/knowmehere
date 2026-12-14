@@ -179,7 +179,11 @@ export function createIndexPeel(page, row) {
       if (job !== current) return;
       if (module) {
         const src = image.currentSrc || image.src;
-        return await module.createSticker(job.target, stickerOptions(src, display));
+        const options = stickerOptions(src, display);
+        // Forge pins the residue to the canvas center, not to the moving sheet.
+        // Omit that imprint on the full-page index layer; keep the curl shading.
+        options.peel.residue = false;
+        return await module.createSticker(job.target, options);
       }
     } catch (_) {
       if (job !== current) return;

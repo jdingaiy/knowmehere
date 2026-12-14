@@ -6,10 +6,10 @@
   <title>谭加奇 · 作品集</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
   <meta name="description" content="谭加奇 · UX 设计师 / AI 产品方向 · 天津大学 2027届" />
-  <link rel="stylesheet" href="css/global.css?v=20261014-app-store-link" />
-  <link rel="stylesheet" href="css/board.css?v=20261006-sticker-forge-logo-peel-v2" />
+  <link rel="stylesheet" href="css/global.css?v=20261214-quiet" />
+  <link rel="stylesheet" href="css/board.css?v=20261214-quiet" />
   <link rel="stylesheet" href="css/pages.css?v=20261005-icons-spacing" />
-  <link rel="stylesheet" href="css/sticker-index.css?v=3" />
+  <link rel="stylesheet" href="css/sticker-index.css?v=20261214-quiet" />
   <!-- Preload critical assets in parallel with the HTML parse so the
        cylinder appears as soon as the JS runs. -->
   <link rel="preload" as="image"
@@ -17,7 +17,7 @@
   <link rel="preload" as="image" href="assets/loader/character-turntable-loop.gif" />
   <link rel="preload" as="fetch" crossorigin
         href="assets/ip-manifest.json" />
-  <link rel="modulepreload" href="js/room3d.js?v=20261214-bridge" />
+  <link rel="modulepreload" href="js/room3d.js?v=20261214-quiet" />
   <link rel="preload" as="script" href="js/stickers-data.js" />
 
 </head>
@@ -129,9 +129,8 @@
       <main class="board-page" role="main">
         <div id="room-canvas" class="room-canvas"
              aria-label="项目贴纸 3D 收集板，拖拽探索，点击查看详情"></div>
-        <button class="index-enter" type="button" aria-controls="sticker-index" hidden>
-          继续下滑，查看全部作品 <span aria-hidden="true">↓</span>
-        </button>
+        <button class="index-enter" type="button" aria-controls="sticker-index"
+                aria-label="继续下滑，查看全部作品" hidden>继续下滑</button>
       </main>
       <section class="sticker-index" id="sticker-index" aria-label="作品一览" inert>
         <button class="index-return" type="button" aria-label="返回电线杆" title="返回电线杆">
@@ -206,13 +205,6 @@
   <aside class="project-progress" id="project-progress" aria-label="项目进度导航">
     <div class="project-progress-list" id="project-progress-list"></div>
   </aside>
-  <aside class="project-card" id="project-card" aria-live="polite">
-    <div class="project-card-content" id="project-card-content"></div>
-  </aside>
-
-
-  <!-- hover tag follows the cursor over a sticker -->
-  <div id="sticker-tag" class="sticker-tag" aria-hidden="true"></div>
 
   <!-- MODAL -->
   <!-- Close button lives OUTSIDE #modal-overlay: the overlay has
@@ -243,7 +235,7 @@
   <script src="js/stickers-private.js?v=20261006-image-captions"></script>
   <!-- Keep GSAP local so interface animations do not depend on a third-party CDN. -->
   <script src="js/gsap.min.js"></script>
-  <script src="js/sticker-index.js?v=3"></script>
+  <script src="js/sticker-index.js?v=20261214-quiet"></script>
 
   <!-- modal + UI logic (non-module) -->
   <script>
@@ -711,101 +703,22 @@
     // deliberately excluded so illustrations remain a free-explore layer.
     const projectNav = document.getElementById('project-progress');
     const projectList = document.getElementById('project-progress-list');
-    const projectCard = document.getElementById('project-card');
-    const projectCardContent = document.getElementById('project-card-content');
     const projectItems = (window.STICKERS_DATA || [])
       .filter(project => !project.hidden && project.kind !== 'illustration-ip');
     let activeProjectIndex = 0;
-    let projectCardHideTimer = null;
-    const ORGANIZATION_TAGS = {
-      Tars: 'assets/tags/tars.svg?v=20261005',
-      IKEA: 'assets/tags/ikea.svg?v=20261005',
-      '个人': 'assets/tags/sevnana.svg?v=20261005',
-      '小红书': 'assets/tags/xiaohongshu.svg?v=20261005',
-      '知乎': 'assets/tags/zhihu.svg?v=20261005',
-    };
 
-    function projectCardMarkup(project) {
-      const period = String(project.period || '—').replace(/\b20(\d{2})/g, '$1');
-      const type = project.subtitle
-        ? `<span class="project-card-type">${project.subtitle}</span>`
-        : '';
-      const organizationTag = ORGANIZATION_TAGS[project.organization]
-        ? `<img class="project-card-organization-tag" src="${ORGANIZATION_TAGS[project.organization]}" alt="${project.organization}" />`
-        : '';
-      return `
-        <div class="project-card-topline">
-          <span class="project-card-period">${period}</span>
-          ${type}
-        </div>
-    <h1 class="project-card-title">${project.name}${organizationTag}</h1>
-        <p class="project-card-description">${project.description || ''}</p>`;
-    }
-
-    function renderProjectCard(project, animate) {
-      const update = () => { projectCardContent.innerHTML = projectCardMarkup(project); };
-      gsap.killTweensOf(projectCardContent);
-      if (!animate || reduceMotion()) {
-        update();
-        gsap.set(projectCardContent, { autoAlpha: 1, filter: 'blur(0px)' });
-        return;
-      }
-      gsap.to(projectCardContent, {
-        autoAlpha: 0, filter: 'blur(6px)', duration: 0.13, ease: 'power1.in',
-        onComplete: () => {
-          update();
-          gsap.fromTo(projectCardContent,
-            { autoAlpha: 0, filter: 'blur(6px)' },
-            { autoAlpha: 1, filter: 'blur(0px)', duration: 0.3, ease: 'power3.out', overwrite: 'auto' });
-        },
-      });
-    }
-
-    function selectProject(index, options = {}) {
+    function selectProject(index) {
       if (!projectItems.length) return;
       const next = Math.max(0, Math.min(index, projectItems.length - 1));
-      const changed = next !== activeProjectIndex;
+      const project = projectItems[next];
+      if (window.__room?.focusProject?.(project.id) === false) return;
       activeProjectIndex = next;
       stickerIndex.updateEnd();
-      const project = projectItems[next];
       projectList.querySelectorAll('.project-progress-item').forEach((item, itemIndex) => {
         const active = itemIndex === next;
         item.classList.toggle('is-active', active);
         item.setAttribute('aria-current', active ? 'true' : 'false');
       });
-      renderProjectCard(project, changed || options.animate);
-      setProjectCardVisible(options.showCard === true);
-      if (options.focus !== false && window.__room && window.__room.focusProject) {
-        window.__room.focusProject(project.id);
-      }
-    }
-
-    function setProjectCardVisible(visible) {
-      projectCard.classList.toggle('is-visible', visible);
-    }
-
-    function setProjectNavHover(index = null) {
-      const items = [...projectList.querySelectorAll('.project-progress-item')];
-      items.forEach((item, itemIndex) => {
-        const distance = index == null ? Infinity : Math.abs(itemIndex - index);
-        item.classList.toggle('is-hovered', itemIndex === index);
-        item.classList.toggle('is-near-hover', distance === 1);
-        if (!reduceMotion()) {
-          gsap.to(item.querySelector('.project-progress-mark'), {
-            x: 0,
-            scaleX: distance === 1 ? 1.28 : distance === 2 ? 1.1 : 1,
-            duration: 0.26,
-            ease: 'power3.out',
-            overwrite: 'auto',
-            transformOrigin: 'left center',
-          });
-        }
-      });
-    }
-
-    function showProjectCardBriefly() {
-      clearTimeout(projectCardHideTimer);
-      projectCardHideTimer = setTimeout(() => setProjectCardVisible(false), 1800);
     }
 
     const stickerIndex = createStickerIndex({
@@ -814,17 +727,11 @@
       blocked: () => !!currentModal || track.classList.contains('show-cv'),
       reduceMotion,
       open: openModal,
-      step(index) {
-        selectProject(index, { showCard: true });
-        showProjectCardBriefly();
-      },
+      step: selectProject,
       onChange(active) {
         const hidden = active || track.classList.contains('show-cv');
         projectNav.classList.toggle('is-hidden', hidden);
         projectNav.inert = hidden;
-        projectCard.classList.toggle('is-hidden', hidden);
-        clearTimeout(projectCardHideTimer);
-        setProjectCardVisible(false);
       }
     });
     window.__openStickerFallback = () => stickerIndex.onlyIndex();
@@ -837,37 +744,9 @@
           <span class="project-progress-mark" aria-hidden="true"></span>
           <span class="project-progress-name">${project.name}</span>
         </button>`).join('');
-      renderProjectCard(projectItems[0], false);
       projectList.addEventListener('click', event => {
         const item = event.target.closest('.project-progress-item');
         if (item) selectProject(Number(item.dataset.projectIndex));
-      });
-      projectList.querySelectorAll('.project-progress-item').forEach((item, index) => {
-        item.addEventListener('pointerenter', event => {
-          if (event.pointerType !== 'mouse') return;
-          setProjectNavHover(index);
-        });
-        item.addEventListener('pointerleave', event => {
-          if (event.pointerType !== 'mouse') return;
-          setProjectNavHover();
-        });
-      });
-      // Sticker hover is the source of truth for the contextual card. The
-      // Three.js scene emits these events only after its hover-intent delay,
-      // so passing across the pole never flickers the UI.
-      window.addEventListener('room:stickerfocus', event => {
-        if (stickerIndex.active || currentModal || track.classList.contains('show-cv')) return;
-        clearTimeout(projectCardHideTimer);
-        const index = projectItems.findIndex(item => item.id === event.detail?.id);
-        if (index >= 0) selectProject(index, { focus: false, showCard: true });
-        else if (event.detail?.sticker?.kind === 'illustration-ip') {
-          renderProjectCard(event.detail.sticker, true);
-          setProjectCardVisible(true);
-        } else setProjectCardVisible(false);
-      });
-      window.addEventListener('room:stickerblur', () => {
-        clearTimeout(projectCardHideTimer);
-        setProjectCardVisible(false);
       });
     }
 
@@ -885,8 +764,6 @@
       dlBtn.style.display     = cv ? '' : 'none';
       projectNav.inert = cv || stickerIndex.active;
       projectNav.classList.toggle('is-hidden', cv || stickerIndex.active);
-      projectCard.classList.toggle('is-hidden', cv || stickerIndex.active);
-      if (cv) setProjectCardVisible(false);
       if (!cv && !stickerIndex.active) window.__room?.resume();
       // The blur is resume-only: clear it before the work panel starts moving.
       if (!cv) topbar.classList.remove('with-blur');
@@ -939,8 +816,8 @@
 
   <!-- 3D room (module) -->
   <script type="module">
-    import { initRoom, addStickers, finishStickerRegistration, focusProject, pause, resume, playReveal, peelLoaderLogo, captureIndexPose, reachPoleEnd, isPoleBusy } from './js/room3d.js?v=20261214-bridge';
-    import { createIndexPeel } from './js/sticker-peel.js';
+    import { initRoom, addStickers, finishStickerRegistration, focusProject, pause, resume, playReveal, peelLoaderLogo, captureIndexPose, reachPoleEnd, isPoleBusy } from './js/room3d.js?v=20261214-quiet';
+    import { createIndexPeel } from './js/sticker-peel.js?v=20261214-quiet';
     stickerIndex.setPeel(createIndexPeel);
     window.__peelRoomLoaderLogo = peelLoaderLogo;
     const container = document.getElementById('room-canvas');
@@ -981,7 +858,7 @@
     // sticker-data entry (kind='illustration-ip'), and add them alongside the
     // hand-written STICKERS_DATA so they share the same cylinder placement.
     // Display labels for IP folder names. The manifest only has the folder
-    // slug (e.g. "tianjin"); use this map to show a real name on hover. Add
+    // slug (e.g. "tianjin"); use this map for readable collection names. Add
     // entries here as new IPs go into assets/stickers/ip-stickers/.
     const IP_LABELS = {
       tianjin: '天津跳水队',
@@ -1031,7 +908,7 @@
               kind: 'illustration-ip',     // tells modal to use the IP detail page
               category: 'illus',
               ipName: ip.name,             // which IP family this belongs to
-              name: label,                 // shown in the hover tag
+              name: label,
               sticker: encodeURI(pool[i]),
               tags: [], metrics: [],
               description: ip.description || '独立创作的角色插画与贴纸探索。',
