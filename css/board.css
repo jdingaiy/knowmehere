@@ -100,10 +100,6 @@
   white-space:nowrap;
   pointer-events:none;
 }
-@media (max-width:360px) {
-  .ui-topbar.on-cover:not(.on-paper) { gap:16px; }
-  .ui-topbar.on-cover:not(.on-paper) .ui-tabs { gap:20px; }
-}
 .room-fallback[hidden] { display: none !important; }
 .room-fallback {
   position: fixed;

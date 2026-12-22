@@ -174,9 +174,6 @@ body {
 .ui-topbar.on-cover:not(.on-paper) .ui-logo,
 .ui-topbar:not(.on-cover,.on-paper) .ui-tab.active { opacity: 1; }
 .ui-topbar.on-paper .ui-tab.active { color: var(--accent); }
-.ui-topbar.on-cover:not(.on-paper) { gap: 24px; }
-.on-cover:not(.on-paper) .ui-tabs { gap: 32px; }
-.on-cover:not(.on-paper) .ui-tab svg { height: 16px; }
 .ui-topbar :is(a,button):focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 @media (hover: hover) {
   .ui-topbar:not(.on-paper) :is(.ui-logo,.ui-tab):hover { opacity: .82; }
