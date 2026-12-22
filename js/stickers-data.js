@@ -49,7 +49,7 @@ const STICKERS_DATA = [
       { value: 'Top15', label: '全站作品排名' },
     ],
     demoType: 'iframe',
-    demoUrl: 'https://lifescribe-beta.vercel.app/',
+    demoUrl: 'https://www.sevnana.cn/lifescribe/',
     demoAspect: 'phone',
     longImages: [
       'assets/projects-webp/shenghuoyin/long/1.webp',
@@ -92,7 +92,7 @@ const STICKERS_DATA = [
       { value: '全栈', label: 'Vibe Coding 实现' },
     ],
     demoType: 'iframe',
-    demoUrl: 'https://tarsweb.pages.dev/',
+    demoUrl: 'https://www.sevnana.cn/tars/',
     heroEmoji: '🏢',
     ix: 0.68, iy: 0.08, rot: 9,
     size: 'normal',

@@ -19,7 +19,7 @@
   <link rel="preload" as="fetch" crossorigin
         href="assets/ip-manifest.json" />
   <link rel="modulepreload" href="js/room3d.js?v=20261222-cover" />
-  <link rel="preload" as="script" href="js/stickers-data.js?v=20261223-greeting" />
+  <link rel="preload" as="script" href="js/stickers-data.js?v=20261223-demos" />
 
 </head>
 <body>
@@ -401,7 +401,7 @@
   </div>
 
   <!-- sticker data (global STICKERS_DATA) -->
-  <script src="js/stickers-data.js?v=20261223-greeting"></script>
+  <script src="js/stickers-data.js?v=20261223-demos"></script>
   <!-- 附加项目数据（原 NDA 项目，已全站公开） -->
   <script src="js/stickers-private.js?v=20261222-lamp"></script>
   <!-- Keep GSAP local so interface animations do not depend on a third-party CDN. -->
@@ -693,6 +693,7 @@
       const finish = () => {
         detailLoader.hidden = true;
         detailLoader.replaceChildren();
+        document.querySelector('#modal-slot iframe')?.remove();
         overlay.classList.remove('open', 'ip-mode', 'is-loading', 'is-preparing');
         document.body.classList.remove('modal-open', 'ip-modal', 'modal-loading', 'modal-preparing');
         document.body.style.overflow = '';
@@ -1156,7 +1157,7 @@
           const walker = document.createTreeWalker(line,4);
           const textNodes = [];
           while (walker.nextNode()) textNodes.push(walker.currentNode);
-          let time = index ? (index === 1 ? 1180 : queue.at(-1).at + 175) : 45;
+          let time = index ? (index === 1 ? 1180 : (queue.at(-1)?.at ?? 1180) + 175) : 45;
           for (const text of textNodes) {
             const letters = Array.from(text.data, char => {
               const glyph = document.createElement('span');
@@ -1169,10 +1170,12 @@
             text.replaceWith(...letters);
           }
         });
-        const start = performance.now();
-        let next = 0, caret, lit = false;
+        if (!queue.length) return finishGreeting();
+        let start, next = 0, caret, lit = false;
         function tick(now) {
-          if (reduceMotion() || blocked()) return finishGreeting();
+          if (track.classList.contains('show-cv')) return;
+          if (reduceMotion() || currentModal) return finishGreeting();
+          start ??= now;
           const elapsed = now - start;
           if (!lit && elapsed >= 570) {
             lit = true;
@@ -1189,9 +1192,13 @@
         }
         greetingFrame = requestAnimationFrame(tick);
       }
-      if (home && (!location.hash || location.hash === '#intro') && !reduceMotion() && document.createTreeWalker) {
+      if (home && (!location.hash || location.hash === '#intro') && !reduceMotion()
+          && document.createTreeWalker && document.getElementById('room-loader')) {
         welcome.classList.add('is-writing');
-        window.addEventListener('room:uncovered',playGreeting,{once:true});
+        window.addEventListener('room:uncovered', () => {
+          try { playGreeting(); }
+          catch (error) { finishGreeting(); console.warn('Greeting skipped', error); }
+        }, {once:true});
       }
       function display(show, jump=false) {
         home = show;
@@ -1364,7 +1371,6 @@
     // ── panel slide ──
     function showPanel(name, route=true) {
       const cv = (name === 'cv');
-      if (cv) intro.finishGreeting();
       stickerIndex.suspend();
       track.classList.toggle('show-cv', cv);
       document.querySelector('.app-panel-works').inert = cv;
@@ -1391,6 +1397,7 @@
         overwrite: 'auto',
         onComplete: () => {
           if (cv) {
+            intro.finishGreeting();
             window.__room && window.__room.pause();
             topbar.classList.add('with-blur');
           }
