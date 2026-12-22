@@ -322,7 +322,37 @@
   opacity:1;
   transition:opacity .34s ease .2s;
 }
-.welcome-copy p span {white-space:nowrap;}
+.welcome-copy p > span:not(.type-glyph) {white-space:nowrap;}
+.welcome.is-writing .type-line { color:transparent; }
+.type-glyph.typed { color:var(--white); }
+.type-glyph.has-caret { position:relative; }
+.type-glyph.has-caret::after {
+  content:"";
+  position:absolute;
+  left:100%;
+  top:50%;
+  height:1em;
+  width:1px;
+  background:currentColor;
+  transform:translateY(-50%);
+  pointer-events:none;
+}
+/* The loader fades out onto unlit type, then the beam finds the name. */
+.welcome.is-writing:not(.is-lit) :is(.welcome-next,.welcome-light) {
+  opacity:0;
+  transition:none;
+}
+.is-welcome .welcome.is-writing.is-lit .welcome-light {
+  transition:opacity .50s cubic-bezier(.2,.65,.3,1),transform .58s cubic-bezier(.22,.78,.25,1);
+}
+.welcome.is-writing.is-lit .welcome-next {
+  transition:opacity .46s ease-out .08s;
+}
+@media (prefers-reduced-motion:reduce) {
+  .welcome.is-writing .type-line {color:inherit}
+  .welcome.is-writing :is(.welcome-next,.welcome-light) {opacity:1!important; transition:none!important}
+  .type-glyph.has-caret::after {display:none}
+}
 .welcome h1 {
   margin:0 0 calc(8px + 2 * var(--fluid-unit)) calc(4 * var(--fluid-unit));
   font:inherit;

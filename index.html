@@ -8,7 +8,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
   <meta name="description" content="谭加奇 · UX 设计师 / AI 产品方向 · 天津大学 2027届" />
   <link rel="stylesheet" href="css/global.css?v=20261222-unified" />
-  <link rel="stylesheet" href="css/board.css?v=20261223-iris" />
+  <link rel="stylesheet" href="css/board.css?v=20261223-greeting" />
   <link rel="stylesheet" href="css/pages.css?v=20261222-lamp" />
   <link rel="stylesheet" href="css/sticker-index.css?v=20261222-balanced" />
   <!-- Preload critical assets in parallel with the HTML parse so the
@@ -19,7 +19,7 @@
   <link rel="preload" as="fetch" crossorigin
         href="assets/ip-manifest.json" />
   <link rel="modulepreload" href="js/room3d.js?v=20261222-cover" />
-  <link rel="preload" as="script" href="js/stickers-data.js?v=20261222-cover" />
+  <link rel="preload" as="script" href="js/stickers-data.js?v=20261223-greeting" />
 
 </head>
 <body>
@@ -83,9 +83,13 @@
         loaderExitStarted = true;
         firstPass.then(() => {
           if (!loader.isConnected) return;
-          if (window.__motionReduced?.()) { loader.remove(); return; }
+          const uncover = () => {
+            loader.remove();
+            window.dispatchEvent(new CustomEvent('room:uncovered'));
+          };
+          if (window.__motionReduced?.()) return uncover();
           loader.classList.add('is-exiting');
-          setTimeout(() => loader.remove(),195);
+          setTimeout(uncover,195);
         });
       };
       window.__exitRoomLoader = exitLoader;
@@ -191,14 +195,14 @@
       <main class="board-page is-welcome" role="main">
         <section class="welcome" id="welcome" aria-labelledby="welcome-title">
           <div class="welcome-copy">
-            <h1 id="welcome-title">Hi。我是<button class="welcome-next" id="welcome-next" type="button"
+            <h1 id="welcome-title"><span class="type-line">hi 我是</span><button class="welcome-next" id="welcome-next" type="button"
                 aria-controls="room-canvas" aria-label="加奇，点击或下滑看作品">
               <img class="name-jia" src="assets/welcome/jia.svg" alt="加" draggable="false" />
               <img class="name-qi" src="assets/welcome/qi.svg" alt="奇" draggable="false" />
               <span class="name-reflection" aria-hidden="true"></span>
             </button></h1>
-            <p>一个学建筑的产品设计师，关注 AI 产品体验与<span>人机交互。</span></p>
-            <p>喜欢画画，偶尔写点代码，热衷于把生活里突如其来的奇怪想法变成<span>可以玩的东西。</span></p>
+            <p class="type-line">一个学建筑的产品设计师，关注 AI 产品体验与<span>人机交互。</span></p>
+            <p class="type-line">喜欢画画，偶尔写点代码，热衷于把生活里突如其来的奇怪想法变成<span>可以玩的东西。</span></p>
           </div>
           <div class="welcome-light" aria-hidden="true">
             <img class="light-tall" src="assets/welcome/light-tall.svg" alt="" draggable="false" />
@@ -397,7 +401,7 @@
   </div>
 
   <!-- sticker data (global STICKERS_DATA) -->
-  <script src="js/stickers-data.js?v=20261222-cover"></script>
+  <script src="js/stickers-data.js?v=20261223-greeting"></script>
   <!-- 附加项目数据（原 NDA 项目，已全站公开） -->
   <script src="js/stickers-private.js?v=20261222-lamp"></script>
   <!-- Keep GSAP local so interface animations do not depend on a third-party CDN. -->
@@ -1129,6 +1133,66 @@
       let lastWheel = -Infinity, burst = 0, captureUntil = -Infinity, startedAtTop = false;
       let switchingUntil = 0, pauseTimer;
       const blocked = () => currentModal || track.classList.contains('show-cv');
+      // Keep every character in the layout so the name never shifts when
+      // a paragraph wraps. Restore the original text nodes after one pass.
+      let greetingFrame = 0, greetingCleanup = 0;
+      const originalLines = [];
+      function finishGreeting() {
+        cancelAnimationFrame(greetingFrame);
+        clearTimeout(greetingCleanup);
+        welcome.classList.remove('is-writing','is-lit');
+        for (const [line,nodes] of originalLines) line.replaceChildren(...nodes);
+        originalLines.length = 0;
+      }
+      function playGreeting() {
+        if (!welcome.classList.contains('is-writing')) return;
+        if (!home || blocked() || reduceMotion()) return finishGreeting();
+        const queue = [];
+        const lines = copy.querySelectorAll('.type-line');
+        lines.forEach((line,index) => {
+          const nodes = [...line.childNodes];
+          originalLines.push([line,nodes]);
+          line.replaceChildren(...nodes.map(node => node.cloneNode(true)));
+          const walker = document.createTreeWalker(line,4);
+          const textNodes = [];
+          while (walker.nextNode()) textNodes.push(walker.currentNode);
+          let time = index ? (index === 1 ? 1180 : queue.at(-1).at + 175) : 45;
+          for (const text of textNodes) {
+            const letters = Array.from(text.data, char => {
+              const glyph = document.createElement('span');
+              glyph.className = 'type-glyph';
+              glyph.textContent = char;
+              queue.push({glyph, at:time});
+              time += !index ? (char === ' ' ? 65 : 100) : /[，。]/.test(char) ? 105 : 33;
+              return glyph;
+            });
+            text.replaceWith(...letters);
+          }
+        });
+        const start = performance.now();
+        let next = 0, caret, lit = false;
+        function tick(now) {
+          if (reduceMotion() || blocked()) return finishGreeting();
+          const elapsed = now - start;
+          if (!lit && elapsed >= 570) {
+            lit = true;
+            welcome.classList.add('is-lit');
+            caret?.classList.remove('has-caret');
+          }
+          while (next < queue.length && queue[next].at <= elapsed) {
+            caret?.classList.remove('has-caret');
+            caret = queue[next++].glyph;
+            caret.classList.add('typed','has-caret');
+          }
+          if (elapsed > queue.at(-1).at + 240) return finishGreeting();
+          greetingFrame = requestAnimationFrame(tick);
+        }
+        greetingFrame = requestAnimationFrame(tick);
+      }
+      if (home && (!location.hash || location.hash === '#intro') && !reduceMotion() && document.createTreeWalker) {
+        welcome.classList.add('is-writing');
+        window.addEventListener('room:uncovered',playGreeting,{once:true});
+      }
       function display(show, jump=false) {
         home = show;
         resetAim();
@@ -1163,6 +1227,11 @@
         clearTimeout(pauseTimer);
         if (home) {
           display(false,jump);
+          if (welcome.classList.contains('is-writing')) {
+            cancelAnimationFrame(greetingFrame);
+            if (jump) finishGreeting();
+            else greetingCleanup = setTimeout(finishGreeting,660);
+          }
           switchingUntil = performance.now() + (jump || reduceMotion() ? 0 : 910);
           if (!jump) setHash('#works');
         }
@@ -1174,6 +1243,7 @@
       function back(force=false) {
         if (!force && (blocked() || home)) return;
         if (!force && window.__room?.isPoleBusy?.()) return;
+        finishGreeting();
         display(true);
         setHash('');
         switchingUntil = performance.now() + (reduceMotion()?0:620);
@@ -1255,7 +1325,7 @@
         e.preventDefault();
         return true;
       };
-      return {loaded,back,enter,get home(){return home;}};
+      return {loaded,back,enter,finishGreeting,get home(){return home;}};
     })();
 
     const stickerIndex = createStickerIndex({
@@ -1294,6 +1364,7 @@
     // ── panel slide ──
     function showPanel(name, route=true) {
       const cv = (name === 'cv');
+      if (cv) intro.finishGreeting();
       stickerIndex.suspend();
       track.classList.toggle('show-cv', cv);
       document.querySelector('.app-panel-works').inert = cv;

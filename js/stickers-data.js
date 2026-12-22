@@ -314,7 +314,7 @@ const STICKERS_DATA = [
     category: 'vibe', organization: '个人项目', demoType: 'iframe',
     id: 'vibe-twelve', name: '十二件事', subtitle: '年度折页小刊',
     poleScale: .71, longImages: ['assets/vibe/twelve-cover.webp'],
-    sticker: 'assets/vibe/twelve.webp', demoUrl: 'https://year-in-twelve-vercel.vercel.app/',
+    sticker: 'assets/vibe/twelve.webp', demoUrl: 'https://12.sevnana.cn/',
     description: '从相册里挑出十二件想记住的小事，把这一年折成一本小刊。'
   },
 
