@@ -7,7 +7,7 @@
   <title>谭加奇 · 作品集</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
   <meta name="description" content="谭加奇 · UX 设计师 / AI 产品方向 · 天津大学 2027届" />
-  <link rel="stylesheet" href="css/global.css?v=20261222-unified" />
+  <link rel="stylesheet" href="css/global.css?v=20261223-drag" />
   <link rel="stylesheet" href="css/board.css?v=20261223-return" />
   <link rel="stylesheet" href="css/pages.css?v=20261222-lamp" />
   <link rel="stylesheet" href="css/sticker-index.css?v=20261223-period" />
@@ -830,28 +830,61 @@
         const pct = n => (n * 100).toFixed(4);
         el.style.setProperty('--size', `min(${pct(size/w)}cqw,${pct(size/h)}cqh,240px)`);
         el.style.setProperty('--r', tilt.toFixed(2) + 'deg');
-        const place = (u, v) => {
+        let u = x/w, v = y/h;
+        const place = () => {
           el.style.setProperty('--x', pct(u) + '%');
           el.style.setProperty('--y', pct(v) + '%');
         };
-        place(x/w,y/h);
-        let drag;
+        place();
+        let drag = null, frame = null;
         el.addEventListener('pointerdown', e => {
-          if (e.button !== 0 || e.isPrimary === false) return;
+          if (drag || e.button !== 0 || e.isPrimary === false) return;
           e.preventDefault();
-          const r = el.getBoundingClientRect();
-          drag = { id:e.pointerId, dx:e.clientX - r.left - r.width/2, dy:e.clientY - r.top - r.height/2 };
+          // Measure the rotated footprint once, before promoting this sticker.
+          const { width, height } = stage.getBoundingClientRect();
+          const box = el.getBoundingClientRect();
+          if (!width || !height) return;
           el.setPointerCapture(e.pointerId);
+          drag = {
+            id: e.pointerId, startX: e.clientX, startY: e.clientY,
+            width, height, originX: u * width, originY: v * height,
+            halfW: box.width / 2, halfH: box.height / 2, dx: 0, dy: 0
+          };
           el.style.zIndex = String(++top);
+          el.classList.add('is-dragging');
         });
+        const clamp = (p, half, limit) => Math.max(half, Math.min(limit - half, p));
+        function trackPointer(e) {
+          const { startX, startY, originX, originY, halfW, halfH, width, height } = drag;
+          drag.dx = clamp(originX + e.clientX - startX, halfW, width) - originX;
+          drag.dy = clamp(originY + e.clientY - startY, halfH, height) - originY;
+        }
+        function drawDrag() {
+          frame = null;
+          el.style.transform = `translate3d(${drag.dx}px,${drag.dy}px,0) translate(-50%,-50%) rotate(var(--r))`;
+        }
         el.addEventListener('pointermove', e => {
           if (!drag || drag.id !== e.pointerId) return;
-          const r = stage.getBoundingClientRect(), box = el.getBoundingClientRect();
-          const keep = (p, extent, limit) => Math.max(extent/2, Math.min(limit - extent/2, p)) / limit;
-          place(keep(e.clientX - drag.dx - r.left, box.width, r.width),
-                keep(e.clientY - drag.dy - r.top, box.height, r.height));
+          trackPointer(e);
+          if (frame === null) frame = requestAnimationFrame(drawDrag);
         });
-        el.addEventListener('lostpointercapture', () => { drag = null; });
+        function finishDrag(e) {
+          if (!drag || drag.id !== e.pointerId) return;
+          if (frame !== null) cancelAnimationFrame(frame);
+          frame = null;
+          // A quick release can arrive before the next paint. Cancel events
+          // have no useful coordinates, so keep the last captured position.
+          if (e.type === 'pointerup') trackPointer(e);
+          u = (drag.originX + drag.dx) / drag.width;
+          v = (drag.originY + drag.dy) / drag.height;
+          place();
+          el.style.transform = '';
+          el.classList.remove('is-dragging');
+          drag = null;
+        }
+        for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+          el.addEventListener(type, finishDrag);
+        }
       });
       stage.classList.add('ready');
     }

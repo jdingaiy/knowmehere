@@ -764,7 +764,10 @@ body.modal-open .room-canvas {
   cursor: grab;
   touch-action: none;
 }
-.ip-fly:active { cursor: grabbing; }
+.ip-fly.is-dragging {
+  cursor: grabbing;
+  will-change: transform;
+}
 .ip-hero-stage:not(.ready) .ip-fly { visibility: hidden; }
 @media (prefers-reduced-motion: no-preference) {
   .ip-hero-stage.ready .ip-fly {
