@@ -91,6 +91,7 @@ let cameraTravel = 1;
 const CLAMP_Y = 8.46;
 let rightSlope = 0, framing = 0;
 let entranceYaw = 0, entranceAt = null, readySent = false;
+let coverTurn = null;
 export function atPoleStart() {
   return viewY >= CFG.viewYRange - .01 && (panTarget == null || panTarget >= CFG.viewYRange - .01);
 }
@@ -620,8 +621,16 @@ export function addStickers(list) {
       (loaded) => {
         const img = loaded.image;
         const entry = stickers.find(s => s.mesh === mesh);
-        if (entry) {
-          const cut = cutVinyl(img);
+        if (entry && !container.classList?.contains('is-print')) {
+          // A memory-constrained WebKit canvas may have no 2D context.
+          // Don't let that interrupt Three's texture completion callbacks.
+          let cut;
+          try { cut = cutVinyl(img); }
+          catch (error) {
+            console.warn('[room3d] Sticker canvas unavailable', error);
+            window.__showRoomFallback?.();
+            return;
+          }
           loaded.image = cut.canvas;
           loaded.needsUpdate = true;
           entry.aspect = cut.canvas.width / cut.canvas.height;
@@ -1405,6 +1414,14 @@ export function pause() {
   clearHover();
 }
 export function resume() {
+  if (coverTurn?.leaving) {
+    // A down-swipe can reverse the exit even before the pause timer fires.
+    const start = performance.now();
+    for (const s of stickers) {
+      if (s._appearAt != null && s.appear < 1) s._appearAt += start - coverTurn.start;
+    }
+    coverTurn = { leaving:false, from:entranceYaw, start };
+  }
   if (!isPaused) return;
   isPaused = false;
   animate();
@@ -1444,7 +1461,14 @@ function maybeReveal() {
   if (readySent || mgrBusy || !stickersAdded || !stickerDataReady || !scene) return;
   readySent = true;
   // Warm the shaders and upload the finished sticker textures just once.
-  if (!revealed) renderOnce();
+  if (!revealed && !container.classList?.contains('is-print')) {
+    try { renderOnce(); }
+    catch (error) {
+      console.warn('[room3d] Could not prepare the 3D view', error);
+      window.__showRoomFallback?.();
+      return;
+    }
+  }
   if (onReadyCb) onReadyCb();
   else playReveal();
 }
@@ -1452,6 +1476,7 @@ function maybeReveal() {
 export function playReveal(instant=false) {
   if (revealed && (!instant || interactionsReady)) { resume(); return; }
   revealed = true;
+  coverTurn = null;
   instant = instant || reducedMotion();
   interactionsReady = instant;
   entranceAt = instant ? null : performance.now();
@@ -1464,9 +1489,28 @@ export function playReveal(instant=false) {
   resume();
 }
 
+// Turn only the camera offset, so returning to the room preserves both
+// the user's orbit and their exact reading position on the pole.
+export function playCoverExit() {
+  if (!revealed || isPaused || reducedMotion() || peeledStickerForDetail ||
+      !window.matchMedia('(max-width:720px), (pointer:coarse)').matches) return;
+  stopCameraMotion();
+  entranceAt = null;
+  interactionsReady = false;
+  coverTurn = { leaving:true, from:entranceYaw, start:performance.now() };
+}
+
 function stepAppears() {
   if (!revealed) return;
   const now = performance.now();
+  if (coverTurn) {
+    const {leaving, from, start} = coverTurn;
+    const target = leaving ? Math.min(from, -.45) : 0;
+    const t = reducedMotion() ? 1 : smooth01((now-start) / (leaving ? 640 : 460));
+    entranceYaw = from + (target-from)*t;
+    if (leaving) return;
+    if (t >= 1) { coverTurn=null; interactionsReady=true; }
+  }
   if (entranceAt !== null) {
     const elapsed = now - entranceAt;
     entranceYaw = -.68 * (1-smooth01(elapsed/1090));

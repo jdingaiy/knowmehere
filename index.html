@@ -8,18 +8,18 @@
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
   <meta name="description" content="谭加奇 · UX 设计师 / AI 产品方向 · 天津大学 2027届" />
   <link rel="stylesheet" href="css/global.css?v=20261222-unified" />
-  <link rel="stylesheet" href="css/board.css?v=20261223-touch" />
+  <link rel="stylesheet" href="css/board.css?v=20261223-return" />
   <link rel="stylesheet" href="css/pages.css?v=20261222-lamp" />
   <link rel="stylesheet" href="css/sticker-index.css?v=20261223-period" />
   <!-- Preload critical assets in parallel with the HTML parse so the
        cylinder appears as soon as the JS runs. -->
-  <link rel="preload" as="image" href="assets/loader/na8.svg?v=20261223-loop" />
+  <link rel="preload" as="image" href="assets/loader/na8-frames.png" fetchpriority="high" />
   <link rel="preload" as="image"
         href="assets/texture/satin-zinc.webp" />
   <link rel="preload" as="fetch" crossorigin
         href="assets/ip-manifest.json" />
   <link rel="preload" as="fetch" crossorigin href="assets/ip-manifest-private.json" />
-  <link rel="modulepreload" href="js/room3d.js?v=20261223-frame" />
+  <link rel="modulepreload" href="js/room3d.js?v=20261223-return" />
   <link rel="preload" as="script" href="js/stickers-data.js?v=20261223-period" />
 
 </head>
@@ -27,7 +27,9 @@
 
   <div class="room-loader" id="room-loader" role="progressbar" aria-label="作品正在加载"
        aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-    <img class="room-loader-mark" src="assets/loader/na8.svg?v=20261223-loop" fetchpriority="high" alt="" />
+    <span class="room-loader-mark" aria-hidden="true"><span class="loader-strip">
+      <img class="loader-frames" src="assets/loader/na8-frames.png" fetchpriority="high" alt="" />
+    </span></span>
     <span class="room-loader-count" aria-hidden="true">0%</span>
   </div>
   <section class="room-fallback" id="room-fallback" aria-labelledby="room-fallback-title" hidden>
@@ -79,15 +81,18 @@
         if (window.__motionReduced?.()) paint(target);
         else if (!frame && percent < target) frame = requestAnimationFrame(advance);
       };
-      // Start the minimum clock once the vector can actually paint.
+      // The mark plays a local sheet of pre-rendered poses. Its timeline
+      // is independent of the image queue and the progress counter.
       const mark = loader.querySelector('.room-loader-mark');
-      const playOnce = image => new Promise(resolve => {
+      const playOnce = clip => new Promise(resolve => {
+        const image = clip.querySelector('.loader-frames');
         let armed = false;
         const begin = () => {
           if (armed) return;
           armed = true;
-          if (image === mark) window.__roomProgress('mark', 1);
-          requestAnimationFrame(() => setTimeout(resolve, 2000));
+          clip.classList.add('is-playing');
+          if (clip === mark) window.__roomProgress('mark', 1);
+          setTimeout(resolve, 2000);
         };
         if (image && image.complete === false) {
           // A broken network image must not lock the fallback indefinitely.
@@ -97,20 +102,11 @@
         } else begin();
       });
       const firstPass = playOnce(mark);
-      // Give each detail view its own timeline without refetching the SVG.
-      let markBlob;
-      const markSrc = mark.src;
-      if (markSrc && typeof fetch === 'function') {
-        fetch(markSrc).then(r => r.ok ? r.blob() : null).then(file => { markBlob = file; }).catch(() => {});
-      }
       window.__playDetailMark = host => {
-        const image = document.createElement('img');
-        image.alt = '';
-        image.className = 'room-loader-mark';
-        const url = markBlob && URL.createObjectURL(markBlob);
-        image.src = url || markSrc;
-        host.replaceChildren(image);
-        return playOnce(image).finally(() => { if (url) URL.revokeObjectURL(url); });
+        const clip = mark.cloneNode(true);
+        clip.classList.remove('is-playing');
+        host.replaceChildren(clip);
+        return playOnce(clip);
       };
       function uncoverRoom(complete) {
         if (exiting || !loader.isConnected) return;
@@ -466,7 +462,7 @@
   <script src="js/stickers-private.js?v=20261222-lamp"></script>
   <!-- Keep GSAP local so interface animations do not depend on a third-party CDN. -->
   <script src="js/gsap.min.js"></script>
-  <script src="js/sticker-index.js?v=20261223-gesture"></script>
+  <script src="js/sticker-index.js?v=20261223-return"></script>
 
   <!-- modal + UI logic (non-module) -->
   <script>
@@ -1066,6 +1062,15 @@
     // Keyboard navigation and the collection use the same set of project stickers.
     const projectItems = (window.STICKERS_DATA || [])
       .filter(project => !project.hidden && project.kind !== 'illustration-ip');
+    // WebGL, the index and the preload queue share one texture per project.
+    // No 2048px originals need to be decoded for the phone-sized stickers.
+    const compactArtwork = window.matchMedia?.('(pointer:coarse), (max-width:720px)')?.matches;
+    if (compactArtwork) {
+      for (const project of projectItems) {
+        project.sticker = project.sticker.replace(/^assets\/stickers\/([\w-]+)\.png$/i,
+          'assets/stickers/mobile/$1.webp');
+      }
+    }
     let activeProjectIndex = 0;
     const featureCopy = document.getElementById('feature-copy');
     const featureTitle = document.getElementById('feature-title');
@@ -1119,7 +1124,7 @@
           window.__roomProgress('images', ++done / pool.size);
         }
       }
-      await Promise.all(Array.from({length:6}, worker));
+      await Promise.all(Array.from({length:compactArtwork ? 4 : 6}, worker));
     }
     function loadArtwork(file, retry = true) {
       return new Promise(resolve => {
@@ -1137,7 +1142,9 @@
         const timeout = setTimeout(() => finish(false), 8000);
         image.decoding = 'async';
         image.onload = () => {
-          if (file.srcset || !image.decode) return finish(true);
+          // The renderer already decodes all visible stickers. On mobile
+          // let the browser manage pixels for offscreen artwork.
+          if (file.srcset || !image.decode || (compactArtwork && !file.src.startsWith('assets/welcome/'))) return finish(true);
           image.decode().then(() => finish(true), () => finish(!!image.naturalWidth));
         };
         image.onerror = () => finish(false);
@@ -1386,6 +1393,7 @@
         if (!force && (blocked() || home)) return;
         if (!force && window.__room?.isPoleBusy?.()) return;
         finishGreeting();
+        if (!home) window.__room?.playCoverExit?.();
         display(true);
         setHash('');
         // A fresh downward scroll can reverse the cover transition immediately.
@@ -1739,7 +1747,7 @@
 
   <!-- 3D room (module) -->
   <script type="module" onerror="window.__showRoomFallback?.()">
-    import { initRoom, addStickers, finishStickerRegistration, focusProject, pause, resume, playReveal, atPoleStart, captureIndexPose, panPole, rotatePole, isPoleBusy } from './js/room3d.js?v=20261223-frame';
+    import { initRoom, addStickers, finishStickerRegistration, focusProject, pause, resume, playReveal, playCoverExit, atPoleStart, captureIndexPose, panPole, rotatePole, isPoleBusy } from './js/room3d.js?v=20261223-return';
     import { createIndexPeel, stickerForgeModule } from './js/sticker-peel.js?v=20261222-unified';
     window.__portfolioAssets = Promise.allSettled([window.__portfolioAssets, stickerForgeModule()]);
     stickerIndex.setPeel(createIndexPeel);
@@ -1759,7 +1767,7 @@
           loaded / Math.max(total, projectItems.length + 1 + (window.__illustrationItems?.length ?? 6)))
       });
       roomAvailable = true;
-      window.__room = { focusProject, pause, resume, captureIndexPose, panPole, rotatePole, isPoleBusy, playReveal, atPoleStart };
+      window.__room = { focusProject, pause, resume, captureIndexPose, panPole, rotatePole, isPoleBusy, playReveal, playCoverExit, atPoleStart };
       // If only a texture is slow, preserve the working 3D view.
       window.__forceRoomReveal = finishIntro;
     } catch (error) {

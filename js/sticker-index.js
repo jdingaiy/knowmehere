@@ -13,6 +13,7 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
   let bottom = false;
   let onlyIndex = false;
   let transitionUntil = 0;
+  let returnMomentumUntil = 0;
 
   let burst;
   let lastButton;
@@ -171,7 +172,7 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     loop.stop();
     bridge.finish();
     peel?.cancel();
-    burst = null;
+    clearWheelIntent();
     dragging = null;
     row.classList.remove('is-grabbing');
   }
@@ -436,13 +437,27 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
 
   // A new pointer or key interaction supersedes any wheel intent that's
   // still waiting for camera easing to settle.
-  document.addEventListener('pointerdown', () => { burst = null; }, { capture:true, passive:true });
+  function clearWheelIntent() {
+    burst = null;
+    returnMomentumUntil = 0;
+  }
+  document.addEventListener('pointerdown', clearWheelIntent, { capture:true, passive:true });
   function wheel(e) {
     if (pinchWheel(e) || e.ctrlKey || e.metaKey) return;
     if (window.__panelWheel?.(e)) return;
     if (blocked() || document.querySelector('.room-loader')) return;
     if (!e.deltaX && !e.deltaY) return;
     const now = performance.now();
+    // Closing the gallery makes the pole active before its transition ends.
+    // Drain that same Mac trackpad gesture before the cover checks the top
+    // edge, including momentum and diagonal drift after the animation.
+    if (!board.classList.contains('is-welcome') &&
+        (bridge.busy || now < transitionUntil || now < returnMomentumUntil)) {
+      if (!active) returnMomentumUntil = now + 180;
+      burst = null;
+      e.preventDefault();
+      return;
+    }
     const dx = e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
     const dy = e.shiftKey ? 0 : e.deltaY;
     // A trackpad often sends a few mixed-axis samples in the middle of a
@@ -459,7 +474,6 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     e.preventDefault();
     if (peel?.busy || (!active && window.__room?.isPoleBusy?.())) return;
     const unit = e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? (isX ? innerWidth : innerHeight) : 1;
-    if (bridge.busy || now < transitionUntil) { burst = null; return; }
     const sign = Math.sign(isX ? dx : dy);
     const fresh = !burst || now - burst.time > 145 || burst.x !== isX || burst.sign !== sign;
     if (fresh) burst = { x:isX, sign, pixels:0, pending:false, atEnd:bottom };
@@ -575,7 +589,7 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     if (blocked() || document.querySelector('.room-loader') ||
         e.defaultPrevented || e.metaKey || e.altKey || e.ctrlKey ||
         e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-    burst = null;
+    clearWheelIntent();
     if (!active && window.__introGate?.(e)) return;
     const dir = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
     if (bridge.busy || (!active && window.__room?.isPoleBusy?.())) return;

@@ -17,7 +17,7 @@
   );
 }
 
-/* One loop of the original eight-pose mark. */
+/* Original two-second logo motion, sampled at 32 frames per second. */
 .room-loader {
   position:fixed;
   inset:0;
@@ -27,7 +27,35 @@
   background:#000;
   transition:opacity .19s ease;
 }
-.room-loader-mark { width:76px; height:76px; }
+.room-loader-mark {
+  display:block;
+  width:76px;
+  height:76px;
+  overflow:hidden;
+  contain:strict;
+  pointer-events:none;
+}
+.loader-strip { display:block; width:100%; height:800%; }
+.loader-frames { display:block; width:800%; height:100%; max-width:none; }
+/* Only transforms move. The first tile is also the reduced-motion logo. */
+@media (prefers-reduced-motion:no-preference) {
+  .room-loader-mark.is-playing .loader-strip {
+    will-change:transform;
+    animation:loader-rows 2s steps(8,end) infinite;
+  }
+  .room-loader-mark.is-playing .loader-frames {
+    will-change:transform;
+    animation:loader-columns .25s steps(8,end) infinite;
+  }
+}
+@keyframes loader-rows {
+  from { transform:translate3d(0,0,0); }
+  to   { transform:translate3d(0,-100%,0); }
+}
+@keyframes loader-columns {
+  from { transform:translate3d(0,0,0); }
+  to   { transform:translate3d(-100%,0,0); }
+}
 .room-loader-count {
   position:absolute;
   top:calc(50% + 52px);
@@ -533,6 +561,26 @@
   visibility:hidden;
   opacity:0;
   transition:opacity .2s, visibility 0s linear .2s;
+}
+@media (max-width:720px), (pointer:coarse) {
+  /* Only the right two fifths of a phone show the pole. Ease into the
+     outward move so the print stays in view while the camera turns back. */
+  .room-canvas {
+    transition:transform .96s cubic-bezier(.18,.78,.16,1), opacity .48s ease-out;
+  }
+  .is-welcome .room-canvas {
+    opacity:0;
+    transition:transform 1.12s cubic-bezier(.57,.035,.70,.37), opacity .43s ease-in-out .36s;
+  }
+  .is-welcome .feature-copy {
+    transition:opacity .34s ease, visibility 0s linear .34s;
+  }
+  .is-welcome .welcome-copy {
+    transition:opacity .52s ease-in-out .45s;
+  }
+  .is-welcome .welcome-light {
+    transition:transform .85s cubic-bezier(.4,0,.22,1), opacity .5s ease .34s;
+  }
 }
 .cover-jump :is(.welcome,.welcome-copy,.welcome-light,.room-canvas,.feature-copy) {transition:none!important}
 @media (prefers-reduced-motion:reduce) {
