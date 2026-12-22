@@ -1,0 +1,138 @@
+    // A still volume of air. The lamp reveals particles as it moves through
+    // that volume, so changing sticker focus never drags a cloud with it.
+    ;(() => {
+      if (!window.MutationObserver || !window.matchMedia) return;
+      const motion = matchMedia('(prefers-reduced-motion: reduce)');
+      const panel = document.querySelector('.app-panel-works');
+      const board = document.querySelector('.board-page');
+      const track = document.getElementById('app-track');
+      const room = document.getElementById('room-canvas');
+      const welcome = document.querySelector('.welcome-light');
+      const cover = welcome.querySelector('.stage-beam');
+      const pole = room.querySelector('.pole-beam');
+      const strip = document.querySelector('.index-beam');
+      const loader = document.getElementById('room-loader');
+
+      const air = document.createElement('canvas');
+      air.className = 'lamp-motes';
+      air.setAttribute('aria-hidden','true');
+      const ctx = air.getContext('2d');
+      if (!ctx) return;
+      document.body.append(air);
+
+      // A small in-focus fleck and a near, defocused one. Reuse both soft
+      // shapes instead of applying blur filters to each particle each frame.
+      function sprite(soft) {
+        const c = document.createElement('canvas');
+        c.width = c.height = 20;
+        const g = c.getContext('2d');
+        const glow = g.createRadialGradient(10,10,0,10,10,10);
+        glow.addColorStop(0,'#fffaf0');
+        glow.addColorStop(.40,soft ? '#fff7e570' : '#fff8eae8');
+        glow.addColorStop(1,'#ffefd600');
+        g.fillStyle = glow;
+        g.fillRect(0,0,20,20);
+        return c;
+      }
+      const fine = sprite(false), soft = sprite(true);
+      const motes = [];
+      const rng = Math.random;
+      function makeMote() {
+        const z = rng(), close = z > .88;
+        return {
+          x:rng(), y:rng(), phase:rng()*6.283, rate:.21+rng()*.48,
+          dx:(rng()-.37)*(3+z*6), dy:(rng()-.47)*(3+z*5),
+          size:close ? 4+rng()*5 : 1.15+z*2,
+          alpha:close ? .15+.25*rng() : .37+.55*rng(),
+          ink:close ? soft : fine
+        };
+      }
+      let w = 0, h = 0, count = 0;
+      function fit() {
+        w = innerWidth; h = innerHeight;
+        const scale = Math.min(devicePixelRatio || 1,1.8,Math.sqrt(2100000/(w*h)));
+        air.width = Math.round(w*scale);
+        air.height = Math.round(h*scale);
+        ctx.setTransform(scale,0,0,scale,0,0);
+        count = Math.min(980, Math.ceil(w*h/(w < 640 ? 1460 : 2100)));
+        while (motes.length < count) motes.push(makeMote());
+      }
+      function ease(a,b,v) {
+        const t = Math.max(0,Math.min(1,(v-a)/(b-a)));
+        return t*t*(3-2*t);
+      }
+      const wind = (n,span) => ((n+10)%span+span)%span-10;
+      function scatter(rect, light, t) {
+        const d = rect.width, cx = rect.left + d*.5, cy = rect.top + rect.height*.5;
+        const length = Math.max(d*1.55,h*.95);
+        for (let i=0;i<count;i++) {
+          const p=motes[i], f=t*p.rate+p.phase;
+          const x=wind(p.x*(w+20)+t*p.dx+Math.sin(f)*7+Math.sin(t*.24+p.y*8)*11,w+20);
+          const y=wind(p.y*(h+20)+t*p.dy+Math.cos(f*.86)*6+Math.sin(t*.33+p.x*8)*8,h+20);
+          // Unrotate the -21° shaft and use the same angular, side and
+          // top falloff as .stage-beam::before. No dots in the black field.
+          const dx=x-cx, dy=y-cy-d*.08;
+          const across=Math.abs(dx*.93358-dy*.35837), up=-dx*.35837-dy*.93358;
+          if (across>d*.64 || up < -d*.44 || up>=length) continue;
+          const shaft=up>0 ? (1-ease(.08,.414,across/(length-up))) *
+            (1-ease(.29,.64,across/d))*ease(0,.35,up/length)*(1-ease(.79,1,up/length)) : 0;
+          const pool=1-ease(.21,.48,Math.hypot(dx*1.09,y-cy)/d);
+          const exposure=Math.max(shaft,pool*.69);
+          if (exposure<.035) continue;
+          ctx.globalAlpha = p.alpha*exposure*light*(.77+.22*Math.cos(f*1.27));
+          ctx.drawImage(p.ink,x-p.size*.5,y-p.size*.5,p.size,p.size);
+        }
+      }
+
+      let frame = 0, last = 0, time = 0, painted = false;
+      function clear() {
+        if (painted) ctx.clearRect(0,0,w,h);
+        painted = false;
+      }
+      function blocked() {
+        return motion.matches || document.hidden || loader?.isConnected ||
+          document.body.classList.contains('modal-open') || track.classList.contains('show-cv') ||
+          panel.classList.contains('is-bridging');
+      }
+      function draw(now) {
+        frame = 0;
+        if (blocked()) return clear();
+        if (now-last < 32) { frame=requestAnimationFrame(draw); return; }
+        time+=Math.min(now-last,80)*.001;
+        last=now;
+        const lamp = panel.classList.contains('show-index') ? strip :
+          board.classList.contains('is-welcome') ? cover : pole;
+        const style=getComputedStyle(lamp===cover ? welcome : lamp);
+        const power=Number(style.opacity);
+        clear();
+        if (power < .001 || style.visibility==='hidden') return;
+        const rect=lamp.getBoundingClientRect();
+        if (!rect.width || !innerWidth || !innerHeight) return;
+        if (innerWidth!==w || innerHeight!==h) fit();
+        scatter(rect,power,time);
+        painted = true;
+        frame=requestAnimationFrame(draw);
+      }
+      // Fully stop on hidden tabs, idle gallery, disabled effects and dark
+      // stages. Wake on stage changes or when a lamp starts to turn back on.
+      function wake() {
+        if (blocked()) {
+          cancelAnimationFrame(frame);
+          frame=0;
+          clear();
+        } else if (!frame) frame=requestAnimationFrame(draw);
+      }
+      const watch = new MutationObserver(wake);
+      for (const node of [document.body,track,panel,board,strip,room]) {
+        watch.observe(node, {attributes:true,attributeFilter:node===room?['class','style']:['class'],
+          childList:node===document.body});
+      }
+      for (const node of [welcome,strip]) {
+        node.addEventListener('transitionstart',wake);
+        node.addEventListener('transitionend',wake);
+      }
+      document.addEventListener('visibilitychange',wake);
+      motion.addEventListener?.('change',wake);
+      window.addEventListener('resize',wake);
+      wake();
+    })();

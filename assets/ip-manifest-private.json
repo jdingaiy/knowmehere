@@ -4,9 +4,9 @@
       "name": "keaitianqi",
       "label": "可爱天气",
       "organization": "小红书",
-      "subtitle": "AIGC",
+      "subtitle": "此间天气小组件",
       "period": "2026.03",
-      "description": "小红书创新产品“此间”可爱天气小组件天气图标更新。",
+      "description": "白天还在气鼓鼓下雨的小云，到了晚上就睡着了。给小红书「此间」的天气小组件画了两套表情，随系统的明暗模式切换。",
       "stickers": [
         "assets/stickers/ip-stickers/keaitianqi/Object-1.webp",
         "assets/stickers/ip-stickers/keaitianqi/Object-2.webp",
@@ -21,7 +21,16 @@
         "assets/stickers/ip-stickers/keaitianqi/Object-11.webp",
         "assets/stickers/ip-stickers/keaitianqi/Object.webp"
       ],
-      "longImages": []
+      "longImages": [
+        "assets/project-previews/ip/keaitianqi/1.webp",
+        "assets/project-previews/ip/keaitianqi/2.webp",
+        "assets/project-previews/ip/keaitianqi/3.webp"
+      ],
+      "pageTitles": [
+        "此间可爱天气小组件 · Ami Weather",
+        "AIGC 工具运用",
+        "昼夜联动天气态"
+      ]
     }
   ]
 }

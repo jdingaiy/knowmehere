@@ -2,31 +2,30 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
   <title>谭加奇 · 作品集</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
   <meta name="description" content="谭加奇 · UX 设计师 / AI 产品方向 · 天津大学 2027届" />
-  <link rel="stylesheet" href="css/global.css?v=20261014-app-store-link" />
-  <link rel="stylesheet" href="css/board.css?v=20261006-sticker-forge-logo-peel-v2" />
-  <link rel="stylesheet" href="css/pages.css?v=20261005-icons-spacing" />
+  <link rel="stylesheet" href="css/global.css?v=20261222-unified" />
+  <link rel="stylesheet" href="css/board.css?v=20261222-accent" />
+  <link rel="stylesheet" href="css/pages.css?v=20261222-lamp" />
+  <link rel="stylesheet" href="css/sticker-index.css?v=20261222-balanced" />
   <!-- Preload critical assets in parallel with the HTML parse so the
        cylinder appears as soon as the JS runs. -->
+  <link rel="preload" as="image" href="assets/loader/na8.svg" />
   <link rel="preload" as="image"
-        href="assets/texture/gravel_embedded_concrete_2k.blend/textures/gravel_embedded_concrete_diff_2k.jpg" />
-  <link rel="preload" as="image" href="assets/loader/character-turntable-loop.gif" />
+        href="assets/texture/satin-zinc.webp" />
   <link rel="preload" as="fetch" crossorigin
         href="assets/ip-manifest.json" />
-  <link rel="modulepreload" href="js/room3d.js?v=20261007-intro-reveal-after-loader-v1" />
-  <link rel="preload" as="script" href="js/stickers-data.js" />
+  <link rel="modulepreload" href="js/room3d.js?v=20261222-cover" />
+  <link rel="preload" as="script" href="js/stickers-data.js?v=20261222-cover" />
 
 </head>
 <body>
 
   <div class="room-loader" id="room-loader" role="status" aria-label="作品正在加载">
-    <div class="room-loader-mark">
-      <img src="assets/logo.svg" alt="" />
-    </div>
-    <div class="room-loader-forge" id="room-loader-forge" aria-hidden="true"></div>
+    <img class="room-loader-mark" src="assets/loader/na8.svg" fetchpriority="high" alt="" />
   </div>
   <section class="room-fallback" id="room-fallback" aria-labelledby="room-fallback-title" hidden>
     <div class="room-fallback-card">
@@ -45,25 +44,48 @@
       let loaderFinished = false;
       let fallbackShown = false;
       let loaderExitStarted = false;
+      // Start the minimum clock once the vector can actually paint. The
+      // SVG runs once, then holds its last pose while textures finish.
+      const mark = loader.querySelector('.room-loader-mark');
+      const playOnce = image => new Promise(resolve => {
+        let armed = false;
+        const begin = () => {
+          if (armed) return;
+          armed = true;
+          requestAnimationFrame(() => setTimeout(resolve, 2000));
+        };
+        if (image && image.complete === false) {
+          // A broken network image must not lock the fallback indefinitely.
+          setTimeout(begin, 5200);
+          image.addEventListener('load', begin, {once:true});
+          image.addEventListener('error', begin, {once:true});
+        } else begin();
+      });
+      const firstPass = playOnce(mark);
+      // A one-shot SMIL animation freezes at the final pose. Give each
+      // project its own playback timeline without fetching a new SVG.
+      let markBlob;
+      const markSrc = mark.src;
+      if (markSrc && typeof fetch === 'function') {
+        fetch(markSrc).then(r => r.ok ? r.blob() : null).then(file => { markBlob = file; }).catch(() => {});
+      }
+      window.__playDetailMark = host => {
+        const image = document.createElement('img');
+        image.alt = '';
+        image.className = 'room-loader-mark';
+        const url = markBlob && URL.createObjectURL(markBlob);
+        image.src = url || markSrc;
+        host.replaceChildren(image);
+        return playOnce(image).finally(() => { if (url) URL.revokeObjectURL(url); });
+      };
       const exitLoader = () => {
-        if (loaderExitStarted || !loader || !loader.isConnected) return Promise.resolve();
+        if (loaderExitStarted || !loader?.isConnected) return;
         loaderExitStarted = true;
-        return new Promise(resolve => {
-          const fadeOut = () => {
-            if (!loader.isConnected) { resolve(); return; }
-            loader.classList.add('is-exiting');
-            setTimeout(() => {
-              loader.remove();
-              resolve();
-            }, 620);
-          };
-          if (window.__motionReduced?.()) return fadeOut();
-          const peel = window.__peelRoomLoaderLogo;
-          if (typeof peel !== 'function') return fadeOut();
-          Promise.race([
-            Promise.resolve().then(peel),
-            new Promise(resolvePeel => setTimeout(resolvePeel, 2200))
-          ]).catch(error => console.error('[Sticker Forge] Logo peel failed:', error)).finally(fadeOut);
+        firstPass.then(() => {
+          if (!loader.isConnected) return;
+          if (window.__motionReduced?.()) { loader.remove(); return; }
+          loader.classList.add('is-exiting');
+          setTimeout(() => loader.remove(),195);
         });
       };
       window.__exitRoomLoader = exitLoader;
@@ -71,11 +93,15 @@
         if (fallbackShown) return;
         fallbackShown = true;
         loaderFinished = true;
+        if (window.__openStickerFallback) {
+          window.__openStickerFallback();
+          return;
+        }
         exitLoader();
         fallback.hidden = false;
         projectLinks.replaceChildren();
         (window.STICKERS_DATA || [])
-          .filter(project => !project.hidden && project.longImages?.length)
+          .filter(project => !project.hidden && (project.longImages?.length || project.demoUrl))
           .forEach(project => {
             const link = document.createElement('a');
             link.href = `#project=${encodeURIComponent(project.id)}`;
@@ -93,25 +119,67 @@
         if (loaderFinished || !loader?.isConnected || loader.classList.contains('is-exiting')) return;
         if (typeof window.__forceRoomReveal === 'function') window.__forceRoomReveal();
         else showFallback();
-      }, 60000);
+      }, 10500);
     })();
   </script>
 
   <!-- ── TOP BAR: logo + tabs ── -->
-  <nav class="ui-topbar" role="navigation" aria-label="页面切换">
+  <nav class="ui-topbar on-cover" role="navigation" aria-label="页面切换">
     <button class="ui-logo" id="site-logo" type="button" aria-label="播放角色小动效：上半身探出">
-      <img src="assets/logo.svg" alt="谭加奇" />
+      <svg aria-hidden="true" focusable="false" width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M21.7143 6.28571H24V11.1429H21.6669C21.5483 12.5898 21.2061 14.0121 20.6487 15.3577C19.9452 17.0562 18.9138 18.5996 17.6138 19.8996C16.3138 21.1996 14.7705 22.2309 13.072 22.9344C11.4796 23.594 9.77995 23.9534 8.05887 23.9958L7.71429 24H4V19.1429H14C15.578 19.1429 16.8571 17.8637 16.8571 16.2857V11.1429H4V6.28571H16.8571V4H21.7143V6.28571Z" fill="currentColor"/>
+        </svg>
+        
     </button>
-    <div class="ui-tabs" data-active="works">
-      <a href="#works" class="ui-tab active" data-panel="works" id="tab-works">作品</a>
-      <a href="#cv"    class="ui-tab"        data-panel="cv"    id="tab-cv">简历</a>
+    <div class="ui-tabs">
+      <a href="#works" class="ui-tab active" data-panel="works" id="tab-works" aria-current="page" aria-label="作品一览">
+        <svg aria-hidden="true" focusable="false" width="71" height="16" viewBox="0 0 71 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M3.76464 0.15686H5.49013C5.01954 3.29412 2.98033 6.27451 0.156799 7.84314V5.96078C2.19602 4.54902 3.45092 2.5098 3.76464 0.15686Z" fill="currentColor"/>
+        <path d="M2.35291 4.86276L3.92153 3.29413V15.8431H2.35291V4.86276Z" fill="currentColor"/>
+        <path d="M7.68626 0.15686H9.41175V0.941174C9.41175 3.45098 7.37254 5.49019 4.70587 5.49019V7.37255C6.43136 7.37255 7.68626 6.11764 7.68626 4.39215V0.15686Z" fill="currentColor"/>
+        <path d="M7.68622 2.50983H15.5294V3.92159H7.68622V2.50983Z" fill="currentColor"/>
+        <path d="M7.99994 3.29413H9.56857V15.8431H7.99994V3.29413Z" fill="currentColor"/>
+        <path d="M8.78424 6.74506H14.9019V8.15682H8.78424V6.74506Z" fill="currentColor"/>
+        <path d="M8.78424 10.9804H15.2156V12.3922H8.78424V10.9804Z" fill="currentColor"/>
+        <path d="M19.7647 0.784302H30.1177V3.60783C30.1177 5.33332 29.0196 6.43136 27.2941 6.43136H19.7647V0.784302ZM21.3333 2.19607V5.0196H27.1373C28.0784 5.0196 28.549 4.54901 28.549 3.60783V2.19607H21.3333Z" fill="currentColor"/>
+        <path d="M17.2549 8H24.3138V12.2353C24.3138 14.1176 23.2157 15.2157 21.3334 15.2157H17.2549V8ZM18.8236 9.41176V13.8039H21.3334C22.2746 13.8039 22.7451 13.3333 22.7451 12.2353V9.41176H18.8236Z" fill="currentColor"/>
+        <path d="M25.7255 8H32.6275V12.2353C32.6275 14.1176 31.5294 15.2157 29.6471 15.2157H25.7255V8ZM27.2942 9.41176V13.8039H29.6471C30.5883 13.8039 31.0589 13.3333 31.0589 12.2353V9.41176H27.2942Z" fill="currentColor"/>
+        <path d="M37.4902 7.21566H53.3137V8.78429H37.4902C37.4902 9.65061 36.7879 10.3529 35.9215 10.3529H34.3529V11.9215C35.2192 11.9215 35.9215 11.2192 35.9215 10.3529V8.78429H34.3529V7.21566H35.9215V5.64703H37.4902V7.21566Z" fill="currentColor"/>
+        <path d="M55.8235 0.784311H57.3921V6.11764H55.8235V0.784311ZM59.1176 0.15686H60.6862V6.90196H59.1176V0.15686Z" fill="currentColor"/>
+        <path d="M63.5097 0.15686H65.2352C64.7646 2.98039 63.5097 4.70588 61.6274 5.64706V4.07843C62.5686 3.13725 63.196 1.72549 63.5097 0.15686Z" fill="currentColor"/>
+        <path d="M63.8235 2.03925H70.4117V3.45101H63.8235V2.03925Z" fill="currentColor"/>
+        <path d="M65.0784 4.54901H66.9607L68.6862 6.74509H66.8039L65.0784 4.54901Z" fill="currentColor"/>
+        <path d="M57.0784 7.52942H68.3725V12.7059H66.8039V8.78432H58.647V12.7059H57.0784V7.52942Z" fill="currentColor"/>
+        <path d="M61.9411 9.88232H63.5098C63.5098 11.7647 64.1372 11.9215 64.1372 13.4902C64.1372 14.1176 64.4509 14.4313 65.0784 14.4313H67.4313C68.5294 14.4313 68.8431 13.9608 68.8431 12.8627H70.4117C70.4117 14.9019 69.4706 15.8431 67.4313 15.8431H64.7647C63.3529 15.8431 62.5686 15.2157 62.5686 13.8039V13.0196C61.1568 14.7451 58.647 15.8431 55.0392 15.8431V14.4313C59.5882 14.2745 61.9411 12.549 61.9411 9.88232Z" fill="currentColor"/>
+        </svg>
+        
+      </a>
+      <a href="#cv" class="ui-tab" data-panel="cv" id="tab-cv" aria-label="关于我">
+        <svg aria-hidden="true" focusable="false" width="52" height="16" viewBox="0 0 52 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M2.66656 0.15686H4.54892L6.27441 2.66666H4.39206L2.66656 0.15686ZM11.294 0.15686H13.1764L11.4509 2.66666H9.56853L11.294 0.15686Z" fill="currentColor"/>
+        <path d="M1.09796 3.45093H14.9019V4.86269H1.09796V3.45093Z" fill="currentColor"/>
+        <path d="M0.156799 7.68628H15.8431V9.09804H0.156799V7.68628Z" fill="currentColor"/>
+        <path d="M7.21562 4.23529H8.78425V7.37255C8.78425 11.451 5.01954 14.2745 0.47052 14.2745V15.8431C4.07836 15.8431 7.21562 13.0196 7.21562 9.41176V4.23529Z" fill="currentColor"/>
+        <path d="M7.21564 8.31372H8.94113C9.8823 11.2941 12.2352 13.4902 15.5294 14.2745V15.8431C11.2941 14.902 8.15681 12.0784 7.21564 8.31372Z" fill="currentColor"/>
+        <path d="M18.6666 1.25488H32.1568V2.66665H18.6666V1.25488ZM17.5685 6.74508H33.2548V8.15684H17.5685V6.74508Z" fill="currentColor"/>
+        <path d="M25.8823 2.19604H27.4509V8.15683C27.4509 11.5357 24.7121 14.2745 21.3333 14.2745H19.9215V15.8431H21.3333C23.8462 15.8431 25.8823 13.807 25.8823 11.2941V2.19604Z" fill="currentColor"/>
+        <path d="M35.1373 1.72549C37.8039 1.72549 40.1569 1.2549 42.1961 0.313721V1.88235C40.3137 2.66666 37.8039 3.13725 35.1373 3.13725V1.72549Z" fill="currentColor"/>
+        <path d="M34.9804 5.17645H51.2941V6.58822H34.9804V5.17645Z" fill="currentColor"/>
+        <path d="M38.7451 2.19604H40.3137V11.9215C40.3137 14.4313 39.0588 15.8431 36.0784 15.8431H35.6078V14.4313H36.0784C37.9608 14.4313 38.7451 13.647 38.7451 11.9215V2.19604Z" fill="currentColor"/>
+        <path d="M34.9804 10.5098C37.6471 10.1961 40.6275 9.41176 42.9804 8.31372V9.88235C40.6275 10.9804 37.6471 11.7647 34.9804 12.0784V10.5098Z" fill="currentColor"/>
+        <path d="M43.2941 0.15686H44.8628C44.8628 7.05882 45.9608 11.1373 48.3137 13.4902C49.4118 14.5882 49.7255 14.2745 49.8824 11.9216H51.2941C51.1373 15.6863 49.8824 16.9412 47.5294 14.902C44.549 12.3922 43.2941 7.68627 43.2941 0.15686Z" fill="currentColor"/>
+        <path d="M47.9999 7.68628H49.8823C48.3136 11.7647 45.3332 14.4314 41.5685 15.8431V14.2745C44.5489 13.0196 46.745 10.8235 47.9999 7.68628Z" fill="currentColor"/>
+        <path d="M46.7451 0.941162H48.6274L50.5098 3.76469H48.6274L46.7451 0.941162Z" fill="currentColor"/>
+        </svg>
+        
+      </a>
     </div>
   </nav>
   <div class="site-effect-layer" id="site-effects" aria-hidden="true"></div>
 
   <!-- ── Bottom pill — download on CV ── -->
   <a class="ui-pill ui-pill-bottom" id="dl-btn"
-     href="体验设计师简历-谭加奇-27届-天津大学.pdf" download="体验设计师简历-谭加奇-27届-天津大学.pdf" style="display:none;">
+     href="谭加奇简历-27届-天津大学.pdf" download="谭加奇简历-27届-天津大学.pdf" style="display:none;">
     ↓ 下载简历
   </a>
 
@@ -120,48 +188,171 @@
 
     <!-- WORKS panel -->
     <section class="app-panel app-panel-works" aria-label="作品">
-      <main class="board-page" role="main">
+      <main class="board-page is-welcome" role="main">
+        <section class="welcome" id="welcome" aria-labelledby="welcome-title">
+          <div class="welcome-copy">
+            <h1 id="welcome-title">Hi。我是<button class="welcome-next" id="welcome-next" type="button"
+                aria-controls="room-canvas" aria-label="加奇，点击或下滑看作品">
+              <img class="name-row" src="assets/welcome/jiaqi.svg" alt="加奇" draggable="false" />
+              <img class="name-jia" src="assets/welcome/jia.svg" alt="" draggable="false" />
+              <img class="name-qi" src="assets/welcome/qi.svg" alt="" draggable="false" />
+            </button></h1>
+            <p>一个学建筑的产品设计师，关注 AI 产品体验与<span>人机交互。</span></p>
+            <p>喜欢画画，偶尔写点代码，热衷于把生活里突如其来的奇怪想法变成<span>可以玩的东西。</span></p>
+          </div>
+          <div class="welcome-light" aria-hidden="true">
+            <img class="light-tall" src="assets/welcome/light-tall.svg" alt="" draggable="false" />
+            <img class="light-wide" src="assets/welcome/light-wide.svg" alt="" draggable="false" />
+            <span class="stage-beam"></span>
+          </div>
+        </section>
+        <article class="feature-copy" id="feature-copy" aria-labelledby="feature-title" aria-live="polite" aria-atomic="true">
+          <header>
+            <h1 id="feature-title"></h1>
+            <p id="feature-subtitle"></p>
+          </header>
+          <div>
+            <p id="feature-description"></p>
+            <time id="feature-period" lang="en"></time>
+          </div>
+          <button type="button" class="feature-preview" id="feature-preview" aria-label="查看项目详情"></button>
+        </article>
         <div id="room-canvas" class="room-canvas"
-             aria-label="项目贴纸 3D 收集板，拖拽探索，点击查看详情"></div>
+             aria-label="上下滑动浏览作品，左右滑动转动电线杆，点击贴纸查看详情">
+          <!-- The WebGL projection and low-power fallback use the same crop. -->
+          <div class="pole-frame" aria-hidden="true">
+            <img data-src="assets/pole-surface.webp?v=20261222-lamp" alt="" draggable="false" />
+          </div>
+          <img class="pole-clamp" src="assets/tj07.svg" alt="" draggable="false" />
+          <img class="pole-clamp" src="assets/tj07.svg" alt="" draggable="false" />
+          <div class="stage-beam pole-beam" aria-hidden="true"></div>
+          <div class="pole-feather" aria-hidden="true" hidden>
+            <span></span><span></span><span></span><span></span>
+          </div>
+        </div>
+        <button class="index-enter" type="button" aria-controls="sticker-index"
+                aria-label="继续下滑，查看全部作品" disabled>继续下滑</button>
       </main>
-
+      <section class="sticker-index" id="sticker-index" aria-label="作品一览" inert>
+        <button class="index-return" type="button" aria-label="返回电线杆" title="返回电线杆">
+          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg>
+        </button>
+        <div class="index-row">
+          <div class="index-scroll" aria-label="横向浏览作品" role="navigation"></div>
+          <button class="index-arrow index-prev" type="button" aria-label="向左浏览">
+            <svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+          </button>
+          <button class="index-arrow index-next" type="button" aria-label="向右浏览">
+            <svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+      </section>
     </section>
 
     <!-- CV panel -->
-    <section class="app-panel app-panel-cv" aria-label="简历">
+    <section class="app-panel app-panel-cv" aria-label="简历" inert>
       <div class="cv-wrap">
         <header class="cv-head">
-          <h1 class="cv-name">谭加奇</h1>
-          <p class="cv-role">UX 设计 / 产品经理</p>
+          <h1 class="cv-name cv-signature" aria-label="谭加奇">
+            <img src="assets/cv/tan.svg" alt="谭" />
+            <img src="assets/cv/jia.svg" alt="加" />
+            <img src="assets/cv/qi.svg" alt="奇" />
+          </h1>
+          <p class="cv-role">AI 体验设计 / 产品经理</p>
           <div class="cv-meta">
+            <a href="https://www.sevnana.cn/" target="_blank" rel="noopener">https://www.sevnana.cn/</a>
             <a href="tel:15575824630">155 7582 4630（微信同号）</a>
             <a href="mailto:jiaqi_tan@tju.edu.cn">jiaqi_tan@tju.edu.cn</a>
           </div>
         </header>
 
-        <section class="cv-sec" aria-labelledby="statement">
-          <h2 class="cv-sec-title" id="statement">个人陈述</h2>
-          <p class="cv-statement-text">具备建筑学与数字化交互设计背景，关注人机协同、AIGC 生产流程与智能体交互。参与大模型 RAG 导购、图生视频工作台及 AI Agent 等项目，能够将复杂能力转化为清晰、可操作的产品体验，并推进设计从原型走向落地。</p>
-        </section>
-
         <section class="cv-sec" aria-labelledby="edu">
           <h2 class="cv-sec-title" id="edu">教育经历</h2>
-          <article class="cv-entry"><p class="cv-date">2024.09 — 2027.06</p><div class="cv-entry-main"><p class="cv-org">天津大学</p><p class="cv-role-title">建筑学 · 硕士在读（保送研究生）· 数字化设计工作室</p><ul class="cv-ul"><li>研究方向：人机交互与数字化设计</li><li>核心课程：机器学习基础（92）、数据分析与数据挖掘（90）、图论（94）、研究方法论</li><li>学术成果：第一作者论文《基于折叠图形的城市实时互动装置研究》收录于 2025 计算性设计学术论坛</li></ul></div></article>
-          <article class="cv-entry"><p class="cv-date">2019.09 — 2024.07</p><div class="cv-entry-main"><p class="cv-org">天津大学</p><p class="cv-role-title">建筑学 · 本科（GPA 3.85/4.0，Top 10%）</p><ul class="cv-ul"><li>荣誉奖项：国家奖学金（2020）、天津大学三好学生（2021–2024）、天津大学优秀毕业设计及新工科交叉项目奖</li></ul></div></article>
+          <article class="cv-entry">
+            <p class="cv-date">2024.09 — 2027.06</p>
+            <div class="cv-entry-main">
+              <p class="cv-org">天津大学</p>
+              <p class="cv-role-title">建筑学 · 硕士在读（保送研究生）· 数字化设计工作室</p>
+              <ul class="cv-ul">
+                <li><b>研究方向</b>　人机交互与数字化设计</li>
+                <li><b>核心课程</b>　机器学习基础、数据分析与数据挖掘、图论。</li>
+                <li><b>学术成果</b>　第一作者论文《基于折叠图形的城市实时互动装置研究》收录于 2025 计算性设计学术论坛。</li>
+              </ul>
+            </div>
+          </article>
+          <article class="cv-entry">
+            <p class="cv-date">2019.09 — 2024.07</p>
+            <div class="cv-entry-main">
+              <p class="cv-org">天津大学</p>
+              <p class="cv-role-title">建筑学 · 本科（GPA 3.85/4.0，Top 10%）</p>
+              <ul class="cv-ul">
+                <li><b>荣誉奖项</b>　国家奖学金（2020）、天津大学三好学生（2021–2024）、天津大学优秀毕业设计及新工科交叉项目奖。</li>
+              </ul>
+            </div>
+          </article>
         </section>
 
         <section class="cv-sec" aria-labelledby="exp">
           <h2 class="cv-sec-title" id="exp">实习经历</h2>
-          <article class="cv-entry"><p class="cv-date">2026.08 — 至今</p><div class="cv-entry-main"><p class="cv-org">知乎</p><p class="cv-role-title">产品体验设计实习生（AI 产品方向）</p><ul class="cv-ul"><li><b>AI 产品「看山」迭代：</b>参与知乎 AI 功能「看山」App / PC 多端适配与体验迭代，围绕 AI 入口、交互链路、结果承接及跨端差异拆解需求，协同产品与研发推进落地。</li><li><b>核心产品体验迭代：</b>参与搜索、推荐等内容消费场景优化，从业务需求、用户行为及现有链路定位体验问题，参与需求分析、方案评审、设计交付及上线验收。</li></ul></div></article>
-          <article class="cv-entry"><p class="cv-date">2026.06 — 2026.08</p><div class="cv-entry-main"><p class="cv-org">它石智航</p><p class="cv-role-title">UX 设计实习生（具身智能产品方向）</p><ul class="cv-ul"><li><b>机器人运维与实时控制：</b>针对工厂机器人状态监控复杂、姿态调整依赖专业人员的问题，参与机器人运维平台、内部 Xbot 手柄控制端及工厂虚拟摇杆系统设计。</li><li><b>数据采集产品：</b>参与机器人数据采集 App 设计，梳理采集任务创建、设备管理、数据上传与结果查看流程，提升任务可操作性与状态透明度。</li></ul></div></article>
-          <article class="cv-entry"><p class="cv-date">2026.01 — 2026.05</p><div class="cv-entry-main"><p class="cv-org">小红书</p><p class="cv-role-title">体验设计实习生（AI 产品方向）</p><ul class="cv-ul"><li><b>B 端 AI Agent 交互设计：</b>主导对话式 AI Agent 的交互架构与多状态容器设计，将中台系统核心操作链路缩短约 40%。</li><li><b>C 端 AI 创新产品体验迭代：</b>参与内部 AI 助手 MVP 迭代，聚焦 AI 生成与实际执行之间的断层，重构信息架构与入口一致性，优化生成策略，用户次日执行率显著提升。</li><li><b>适老化体验与 Vibe Coding：</b>主导多端适老化升级，使用 Cursor / Vibe Coding 开发 RN 端标准化适老化插件与 UI 验收工具，修复 20+ 高优体验异常点，核心流程转化率回升 5%。</li></ul></div></article>
-          <article class="cv-entry"><p class="cv-date">2025.07 — 2026.01</p><div class="cv-entry-main"><p class="cv-org">宜家中国数字创新中心</p><p class="cv-role-title">体验设计实习生（AI 产品方向）</p><ul class="cv-ul"><li><b>AIGC 电商内容生产引擎：</b>设计图生视频与轻量剪辑一体化工具，通过结构化 Prompt 与预设封装降低运营门槛，实现规模化生产；视频产出效率提升 80%，年节省外包成本 20 万。</li><li><b>门店虚拟导购助手：</b>利用 RAG 设计参数化问答与货架构件，优化语音 UI 与情感化交互；平均停留时长增加 15%，锅具品类销量提升 12%。</li></ul></div></article>
+          <article class="cv-entry">
+            <p class="cv-date">2026.08 — 至今</p>
+            <div class="cv-entry-main">
+              <p class="cv-org">知乎 · 社区产品部</p>
+              <p class="cv-role-title">产品设计实习生</p>
+              <ul class="cv-ul">
+                <li><b>AI 产品体验</b>　参与 AI 搜索与看山品牌统一，梳理搜索入口、结果页 AI 卡片及多轮追问链路。完善记忆、图片附件与 PC 悬浮面板交互，拓展评论区 AI 互动场景。</li>
+                <li><b>社区体验</b>　累计参与 20 余项设计项目，覆盖推荐反馈、关注冷启动、作者身份及内容附注等场景，8 项上线并推全。设计圈子 AI 管理员的身份展示与管理流程。</li>
+                <li><b>设计工程化</b>　优化 AI 回答 Markdown 排版及创作中心数据图表。开发 5 项探索与验证 Demo、2 个参数化工作台辅助研发交付，并沉淀 AI 管理员头像生成 Skill。</li>
+              </ul>
+            </div>
+          </article>
+          <article class="cv-entry">
+            <p class="cv-date">2026.01 — 2026.05</p>
+            <div class="cv-entry-main">
+              <p class="cv-org">小红书</p>
+              <p class="cv-role-title">体验设计实习生</p>
+              <ul class="cv-ul">
+                <li><b>B 端 AI Agent</b>　针对内部中台多模块操作繁琐的问题，主导对话式 Agent 架构与多状态容器设计，整合任务操作与结果反馈流程，将核心操作链路缩短约 40%。</li>
+                <li><b>C 端 AI 创新产品</b>　参与 AI 助手 MVP 迭代，针对 AI 生成与用户实际执行之间的断层，重构信息架构并统一入口体验，完善生成结果及后续操作路径。</li>
+                <li><b>适老化体验</b>　主导多端适老化体验升级，梳理界面适配与验收规则，利用 AI Coding 开发 React Native 标准化插件及 UI 验收工具，推动修复 20 余项高优先级问题。</li>
+              </ul>
+            </div>
+          </article>
+          <article class="cv-entry">
+            <p class="cv-date">2025.07 — 2026.01</p>
+            <div class="cv-entry-main">
+              <p class="cv-org">宜家 · 中国创新中心</p>
+              <p class="cv-role-title">体验设计实习生</p>
+              <ul class="cv-ul">
+                <li><b>门店 AI 导购</b>　针对无人值守区域的咨询承接难题，参与基于 RAG 的导购助手设计，完善商品参数问答、语音交互与货架导航。试验期试点品类销量提升 12%。</li>
+                <li><b>AIGC 内容生产</b>　针对长尾商品视频缺失及外包成本问题，设计图生视频与轻量剪辑一体化工具，以结构化 Prompt 和运营预设降低生产门槛，项目视频产出效率提升 80%。</li>
+              </ul>
+            </div>
+          </article>
         </section>
 
         <section class="cv-sec" aria-labelledby="proj">
           <h2 class="cv-sec-title" id="proj">项目经历</h2>
-          <article class="cv-entry"><p class="cv-date">2026.09</p><div class="cv-entry-main"><p class="cv-org">Gather</p><p class="cv-role-title">产品设计 &amp; AI 原型开发 <a class="cv-inline-link" href="https://jdingaiy.github.io/gathertime-interaction-demo/" target="_blank" rel="noopener">查看 Demo <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 19H5V5h7V3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59L10 12.59 11.41 14 19 6.41V10h2V3h-7z"/></svg></a></p><ul class="cv-ul"><li>通过收集旧物与照片、记录口述故事，让散落的家庭记忆沉淀成可回看的数字回忆录。</li></ul></div></article>
-          <article class="cv-entry"><p class="cv-date">2026.05</p><div class="cv-entry-main"><p class="cv-org">生活印诗机 · 小红书 Form 24H 黑客松 TOP 15</p><p class="cv-role-title">产品设计 &amp; AI 原型开发 <a class="cv-inline-link" href="https://lifescribe-beta.vercel.app/" target="_blank" rel="noopener">查看 Demo <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 19H5V5h7V3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59L10 12.59 11.41 14 19 6.41V10h2V3h-7z"/></svg></a></p><ul class="cv-ul"><li>从生活记录场景出发，独立完成需求洞察、产品定义、AI 内容生成流程、交互设计及前端 Demo；构建“输入生活信息—确认内容—AI 生成—结果分享”闭环，在 24 小时内完成从 Idea 到可交互 MVP 的验证。</li></ul></div></article>
+          <article class="cv-entry">
+            <p class="cv-date">2026.05</p>
+            <div class="cv-entry-main">
+              <p class="cv-org">生活印诗机</p>
+              <p class="cv-role-title">产品设计 &amp; AI 原型开发 <a class="cv-inline-link" href="https://apps.apple.com/us/app/letrove/id6806221573?l=zh-Hans-CN" target="_blank" rel="noopener">App Store 正式版 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 19H5V5h7V3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59L10 12.59 11.41 14 19 6.41V10h2V3h-7z"/></svg></a></p>
+              <ul class="cv-ul">
+                <li>独立完成需求洞察、产品定义、AI 生成流程及前端原型，在 24 小时内构建核心体验。获小红书黑客松前 15 名，后续由团队深化并上线 App Store。</li>
+              </ul>
+            </div>
+          </article>
+          <article class="cv-entry">
+            <p class="cv-date">2026.09</p>
+            <div class="cv-entry-main">
+              <p class="cv-org">Gather</p>
+              <p class="cv-role-title">产品设计 &amp; AI 原型开发 <a class="cv-inline-link" href="https://jdingaiy.github.io/gathertime-interaction-demo/" target="_blank" rel="noopener">体验 Demo <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 19H5V5h7V3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59L10 12.59 11.41 14 19 6.41V10h2V3h-7z"/></svg></a></p>
+              <ul class="cv-ul">
+                <li>围绕家庭记忆散落于旧物、照片与口述故事的场景，设计记忆采集、故事记录与数字回忆录体验，并完成可交互原型。</li>
+              </ul>
+            </div>
+          </article>
         </section>
 
         <section class="cv-sec" aria-labelledby="skills">
@@ -178,20 +369,6 @@
 
   </div><!-- /.app-track -->
 
-  <!-- A compact progress trace, not a conventional side menu. It sits outside
-       the transformed panel track so it remains fixed to the viewport. IP
-       illustration stickers stay on the pole for free exploration. -->
-  <aside class="project-progress" id="project-progress" aria-label="项目进度导航">
-    <div class="project-progress-list" id="project-progress-list"></div>
-  </aside>
-  <aside class="project-card" id="project-card" aria-live="polite">
-    <div class="project-card-content" id="project-card-content"></div>
-  </aside>
-
-
-  <!-- hover tag follows the cursor over a sticker -->
-  <div id="sticker-tag" class="sticker-tag" aria-hidden="true"></div>
-
   <!-- MODAL -->
   <!-- Close button lives OUTSIDE #modal-overlay: the overlay has
        backdrop-filter (in IP mode) which establishes a containing block for
@@ -207,20 +384,25 @@
       </div>
     </div>
     <div class="detail-loading" id="detail-loading" role="status" aria-label="详情内容正在加载" hidden>
-      <img src="assets/loader/character-turntable-loop.gif" alt="" />
     </div>
   </div>
-  <div class="image-lightbox" id="image-lightbox" aria-hidden="true">
-    <button type="button" class="image-lightbox-close" aria-label="关闭大图">✕</button>
-    <img alt="放大查看" />
+  <div class="image-lightbox" id="image-lightbox" role="dialog" aria-modal="true" aria-label="大图预览" aria-hidden="true">
+    <img alt="放大查看" draggable="false" />
+    <button type="button" class="image-lightbox-close" aria-label="关闭大图" title="关闭大图 (Esc)">✕</button>
+    <div class="image-lightbox-tools" role="group" aria-label="缩放图片">
+      <button type="button" data-zoom="out" class="image-lightbox-out" aria-label="缩小" title="缩小 (-)">−</button>
+      <button type="button" data-zoom="fit" class="image-lightbox-fit" title="适应窗口 (0)">100%</button>
+      <button type="button" data-zoom="in" class="image-lightbox-in" aria-label="放大" title="放大 (+)">+</button>
+    </div>
   </div>
 
   <!-- sticker data (global STICKERS_DATA) -->
-  <script src="js/stickers-data.js?v=20261022-aigc-images"></script>
+  <script src="js/stickers-data.js?v=20261222-cover"></script>
   <!-- 附加项目数据（原 NDA 项目，已全站公开） -->
-  <script src="js/stickers-private.js?v=20261006-image-captions"></script>
+  <script src="js/stickers-private.js?v=20261222-lamp"></script>
   <!-- Keep GSAP local so interface animations do not depend on a third-party CDN. -->
   <script src="js/gsap.min.js"></script>
+  <script src="js/sticker-index.js?v=20261222-cover"></script>
 
   <!-- modal + UI logic (non-module) -->
   <script>
@@ -263,6 +445,13 @@
     let nextMotion = 0;
     let motionPlaying = false;
     motionTrigger.addEventListener('click', () => {
+      if (currentModal) return;
+      if (!intro.home || track.classList.contains('show-cv') || stickerIndex.active) {
+        if (track.classList.contains('show-cv')) showPanel('works');
+        if (stickerIndex.active) stickerIndex.show(false, {instant:true, route:false});
+        intro.back(true);
+        return;
+      }
       if (motionPlaying) return;
       const effect = motionEffects[nextMotion];
       nextMotion = (nextMotion + 1) % motionEffects.length;
@@ -289,6 +478,7 @@
     }
     function detailMobilePreviewSource(src) {
       const value = String(src || '');
+      if (value.startsWith('assets/project-previews/')) return value.replace('assets/project-previews/', 'assets/project-previews-mobile/');
       if (value.startsWith('assets/projects-webp/')) return value.replace('assets/projects-webp/', 'assets/project-previews-mobile/');
       if (value.startsWith('assets/projects/')) return value.replace('assets/projects/', 'assets/project-previews-mobile/');
       return value;
@@ -305,17 +495,17 @@
         ? `<img class="dp-intro-sticker" src="${d.sticker}" alt="" aria-hidden="true" decoding="async" />`
         : '';
       const appStoreLink = d.appStoreUrl
-        ? `<a class="dp-appstore-link" href="${d.appStoreUrl}" target="_blank" rel="noopener noreferrer">去 App Store 下载体验</a> letrove`
+        ? `<a class="dp-appstore-link" href="${d.appStoreUrl}" target="_blank" rel="noopener noreferrer">去 App Store 下载体验</a>`
         : '';
       const intro = `<header class="dp-intro">${sticker}<p class="dp-kicker">${d.organization || ''} · ${d.subtitle || ''}</p><h1>${d.name}</h1>${appStoreLink}<p>${d.description || ''}</p></header>`;
       const demo = hasDemo
         ? `<section class="dp-demo${isPhone ? ' dp-demo-phone' : ''}">
              <iframe src="${d.demoUrl}" title="${d.name}"
-                     allowfullscreen loading="lazy"
+                     allowfullscreen loading="${d.localPlay ? 'eager' : 'lazy'}"
                      referrerpolicy="no-referrer-when-downgrade"></iframe>
              <a class="dp-demo-external" href="${d.demoUrl}"
                 target="_blank" rel="noopener">
-               加载不出来？在新标签页打开 ↗
+               ${d.localPlay ? '单独打开游戏 ↗' : '加载不出来？在新标签页打开 ↗'}
              </a>
            </section>`
         : '';
@@ -344,53 +534,32 @@
       const ip = m.ips.find(x => x.name === (d && d.ipName)) || m.ips[0];
       if (!ip) return `<div class="dp-empty">「IP」内容尚未上传</div>`;
 
-      // First screen: every sticker of THIS IP scattered across the viewport.
-      const allStickers = ip.stickers.map(src => ({ src, ip: ip.name }));
-      const flyHtml = allStickers.map((s, i) => {
-        // pseudo-random but stable per-index (avoids reshuffling each render)
-        const seed = (i * 2654435761) >>> 0;       // Knuth multiplicative
-        const r1 = ((seed >>> 0)  % 1000) / 1000;  // [0,1)
-        const r2 = ((seed >>> 9)  % 1000) / 1000;
-        const r3 = ((seed >>> 17) % 1000) / 1000;
-        const rot  = ((r3 - 0.5) * 30).toFixed(1);
-        const stageWidth = Math.min(overlay.clientWidth || window.innerWidth || 1024, 1200);
-        const stageHeight = window.innerHeight || 768;
-        const sz = Math.min(130, Math.max(72, Math.min(stageWidth, stageHeight) * 0.28));
-        const angle = Math.abs(Number(rot)) * Math.PI / 180;
-        const extent = (sz / 2) * (Math.cos(angle) + Math.sin(angle)) * 1.12 + 12;
-        const minX = Math.min(stageWidth / 2, extent);
-        const minY = Math.min(stageHeight / 2, extent);
-        const left = ((minX + r1 * Math.max(0, stageWidth - minX * 2)) / stageWidth * 100).toFixed(2);
-        const top  = ((minY + r2 * Math.max(0, stageHeight - minY * 2)) / stageHeight * 100).toFixed(2);
-        const delay = (i * 28).toFixed(0);           // staggered entrance
-        return `<img class="ip-fly" src="${encodeURI(s.src)}" alt="${s.ip}"
-          data-rot="${rot}" data-ip="${s.ip}"
-          style="--l:${left}%; --t:${top}%; --r:${rot}deg; --sz:${sz}px;
-                 --delay:${delay}ms;" loading="${i < 4 ? 'eager' : 'lazy'}" decoding="async" draggable="false" />`;
+      const title = ip.label || d.name || ip.name;
+      const flyHtml = ip.stickers.map((src, i) => {
+        const s = { src };
+        return `<img class="ip-fly" src="${encodeURI(s.src)}" alt="${title}贴纸 ${i+1}"
+          style="--delay:${i * 18}ms" decoding="async" draggable="false" />`;
       }).join('');
 
-      // Following screens: each long image of THIS IP on its own full-viewport
-      // page, contained with padding so we always see the full picture.
-      const pages = (ip.longImages || []).map((img, index) =>
-        `<section class="ip-page">
-           <img src="${encodeURI(detailPreviewSource(img))}" srcset="${encodeURI(detailMobilePreviewSource(img))} 1600w, ${encodeURI(detailPreviewSource(img))} 3200w" sizes="100vw" data-full-src="${encodeURI(img)}" alt="${ip.name}" loading="${index === 0 ? 'eager' : 'lazy'}" decoding="async" />
-         </section>`
-      );
-
-      return `
-        <section class="ip-hero">
-          <div class="ip-hero-stage">${flyHtml}</div>
-        </section>
-        ${pages.join('')}`;
+      // Only the loose stickers are shuffled. The authored case study stays in order.
+      const pages = (ip.longImages || []).map((img, index) => {
+        const label = ip.pageTitles?.[index] || (title + ' · 第 ' + (index + 1) + ' 页');
+        return `<section class="ip-page">
+          <img src="${encodeURI(detailPreviewSource(img))}" srcset="${encodeURI(detailMobilePreviewSource(img))} 1600w, ${encodeURI(detailPreviewSource(img))} 3200w" sizes="(max-width: 1200px) 90vw, 1080px" data-full-src="${encodeURI(img)}" alt="${label}" loading="${index === 0 ? 'eager' : 'lazy'}" decoding="async" tabindex="0" role="button" aria-label="点击放大查看：${label}" />
+        </section>`;
+      });
+      return `<section class="ip-hero" aria-label="${title} · 可拖动贴纸">
+        <div class="ip-hero-stage">${flyHtml}</div>
+      </section>${pages.join('')}`;
     }
     let modalRenderToken = 0;
     const detailLoader = document.getElementById('detail-loading');
-    let lastProjectRouteWriteAt = 0;
+    let lastProjectRouteWriteAt = -Infinity;
     function syncProjectRoute(d) {
       if (!d?.id) return;
       const route = `#project=${encodeURIComponent(d.id)}`;
       if (location.hash === route) return;
-      const state = { project: d.id };
+      const state = { project: d.id, fromIndex: stickerIndex.active };
       const now = performance.now();
       try {
         // Safari limits rapid history writes. Keep the first navigation
@@ -414,7 +583,7 @@
       // pages can contain many full-resolution images; lazy images load as
       // the visitor scrolls, avoiding simultaneous decode pressure in Safari.
       const images = [...overlay.querySelectorAll('.modal-box img')]
-        .filter(img => img.loading !== 'lazy' && img.matches('.dp-intro-sticker'));
+        .filter(img => img.loading !== 'lazy' && img.matches('.dp-intro-sticker, .dp-long-item img, .ip-fly, .ip-page img'));
       const imagePromises = images.map(img => new Promise(resolve => {
         const finish = () => {
           if (img.naturalWidth && typeof img.decode === 'function') {
@@ -438,8 +607,18 @@
     }
     function openModal(d, fromRoute = false) {
       const renderToken = ++modalRenderToken;
+      // Deep links already have the opening animation in front of them.
+      const opening = !!document.getElementById('room-loader');
+      const animateMark = !opening && !reduceMotion();
+      detailLoader.classList.remove('is-exiting');
+      detailLoader.replaceChildren();
       if (!fromRoute) syncProjectRoute(d);
       currentModal = d;
+      stickerIndex.suspend();
+      track.inert = true;
+      const backLabel = stickerIndex.active ? '返回作品一览' : '返回首页';
+      closeButton.setAttribute('aria-label', backLabel);
+      closeButton.title = backLabel;
       document.getElementById('modal-slot').innerHTML = renderModal(d);
       overlay.classList.add('is-preparing');
       detailLoader.hidden = true;
@@ -464,30 +643,28 @@
       gsap.killTweensOf([overlay, '.modal-box', '.modal-close-btn']);
       const duration = reduceMotion() ? 0 : 0.46;
       gsap.set(overlay, { autoAlpha: 1 });
-      const imageLoad = waitForDetailImages();
-      const showLoaderAfterDelay = new Promise(resolve => setTimeout(() => resolve(true), 200));
-      Promise.race([imageLoad.then(() => false), showLoaderAfterDelay]).then(async shouldShowLoader => {
+      closeButton.focus({ preventScroll: true });
+      let markDone;
+      if (!opening) {
+        overlay.classList.add('is-loading');
+        document.body.classList.add('modal-loading');
+        detailLoader.hidden = false;
+        markDone = window.__playDetailMark(detailLoader);
+      }
+      // Do the work during the mark, not after it. Reduced-motion users
+      // can proceed immediately once the visible artwork has decoded.
+      Promise.all([waitForDetailImages(), animateMark && markDone]).then(() => {
         if (renderToken !== modalRenderToken || currentModal !== d) return;
-        let loaderShownAt = 0;
-        if (shouldShowLoader) {
-          loaderShownAt = performance.now();
-          overlay.classList.remove('is-preparing');
-          overlay.classList.add('is-loading');
-          document.body.classList.remove('modal-preparing');
-          document.body.classList.add('modal-loading');
-          detailLoader.hidden = false;
-        }
-        await imageLoad;
-        if (renderToken !== modalRenderToken || currentModal !== d) return;
-        if (loaderShownAt) {
-          const twoGifLoops = 2 * 800;
-          const remainingVisible = twoGifLoops - (performance.now() - loaderShownAt);
-          if (remainingVisible > 0) await new Promise(resolve => setTimeout(resolve, remainingVisible));
-          if (renderToken !== modalRenderToken || currentModal !== d) return;
-        }
-        detailLoader.hidden = true;
         overlay.classList.remove('is-loading', 'is-preparing');
         document.body.classList.remove('modal-loading', 'modal-preparing');
+        if (animateMark) {
+          detailLoader.classList.add('is-exiting');
+          setTimeout(() => {
+            if (renderToken !== modalRenderToken) return;
+            detailLoader.hidden = true;
+            detailLoader.replaceChildren();
+          }, 195);
+        } else detailLoader.hidden = true;
         initCarousel();
         if (isIp) enableIpDrag();
         gsap.timeline({ defaults: { overwrite: 'auto' } })
@@ -503,19 +680,25 @@
       });
     }
     function closeModal(fromRoute = false) {
+      if (lightbox.classList.contains('open')) closeLightbox();
       ++modalRenderToken;
       if (!fromRoute && location.hash.startsWith('#project=')) {
-        try { history.replaceState({}, '', location.pathname + location.search); }
+        try { history.replaceState({}, '', stickerIndex.active ? '#stickers' : '#works'); }
         catch (error) { console.warn('[portfolio] Could not clear the project URL:', error); }
       }
       const finish = () => {
         detailLoader.hidden = true;
+        detailLoader.replaceChildren();
         overlay.classList.remove('open', 'ip-mode', 'is-loading', 'is-preparing');
         document.body.classList.remove('modal-open', 'ip-modal', 'modal-loading', 'modal-preparing');
         document.body.style.overflow = '';
         gsap.set([overlay, '.modal-box', '.modal-close-btn'], { clearProps: 'all' });
-        if (window.__room && !track.classList.contains('show-cv')) window.__room.resume();
+        track.inert = false;
         currentModal = null;
+        if (!track.classList.contains('show-cv')) {
+          if (stickerIndex.active) stickerIndex.restoreFocus();
+          else if (!intro.home) window.__room?.resume();
+        }
         window.dispatchEvent(new CustomEvent('room:detailclosed'));
       };
       gsap.killTweensOf([overlay, '.modal-box', '.modal-close-btn']);
@@ -526,60 +709,82 @@
         .to(overlay, { autoAlpha: 0, duration: 0.26, ease: 'power2.in' }, 0.05);
     }
 
-    // Hero stickers on the IP detail page are draggable, clamped within the
-    // hero stage. We listen on document during an active drag so the modal's
-    // overflow:auto can't hijack vertical motion as a scroll gesture, and so
-    // the drag keeps tracking when the cursor leaves the sticker itself.
+    // Sample a fresh arrangement once per visit. Choose open spots in the
+    // available rectangle, and avoid collisions without aligning a grid.
+    function scatterStickers(count, w, h) {
+      // Keep the loosest of a few random layouts when the last sticker
+      // would cover one of its neighbours, especially on tall phones.
+      let best, clearance = -1;
+      for (let pass = 0; pass < 8 && clearance < .95; pass++) {
+        const spots = scatterCandidate(count, w, h);
+        const gap = Math.min(...spots.map(p => p.space));
+        if (gap > clearance) { best = spots; clearance = gap; }
+      }
+      return best;
+    }
+    function scatterCandidate(count, w, h) {
+      const spots = [];
+      const base = Math.min(212, .73 * Math.sqrt(w * h / count), .73 * w, .73 * h);
+      for (let i = 0; i < count; i++) {
+        const size = base * (.88 + Math.random() * .22);
+        const tilt = (Math.random() - .5) * 29;
+        const pad = size * .62;
+        let best;
+        for (let j = 0; j < 80; j++) {
+          const x = pad + Math.random() * (w - 2 * pad);
+          const y = pad + Math.random() * (h - 2 * pad);
+          let space = Infinity;
+          for (const other of spots) {
+            const dx = Math.abs(x - other.x), dy = Math.abs(y - other.y);
+            const dist = Math.max(dx, dy, .83 * Math.hypot(dx,dy));
+            space = Math.min(space, 2 * dist / (size + other.size));
+          }
+          if (!best || space > best.space) best = { x, y, tilt, size, space };
+          if (space > 1.24) break;
+        }
+        spots.push(best);
+      }
+      return spots;
+    }
+
     function enableIpDrag() {
       const stage = document.querySelector('.ip-hero-stage');
       if (!stage) return;
-      stage.querySelectorAll('.ip-fly').forEach(el => {
-        let sx = 0, sy = 0, baseLeft = 0, baseTop = 0, activeId = null;
-        const rot = parseFloat(el.dataset.rot || '0');
-
-        const onMove = (e) => {
-          if (e.pointerId !== activeId) return;
-          e.preventDefault();
-          const r = stage.getBoundingClientRect();
-          let nx = baseLeft + (e.clientX - sx);
-          let ny = baseTop  + (e.clientY - sy);
-          const angle = Math.abs(rot) * Math.PI / 180;
-          const extentX = (el.offsetWidth * Math.cos(angle) + el.offsetHeight * Math.sin(angle)) / 2;
-          const extentY = (el.offsetHeight * Math.cos(angle) + el.offsetWidth * Math.sin(angle)) / 2;
-          nx = Math.max(extentX, Math.min(r.width  - extentX, nx));
-          ny = Math.max(extentY, Math.min(r.height - extentY, ny));
-          el.style.left = nx + 'px';
-          el.style.top  = ny + 'px';
+      const images = [...stage.querySelectorAll('.ip-fly')];
+      const w = stage.clientWidth, h = stage.clientHeight;
+      if (!w || !h || !images.length) return;
+      const spots = scatterStickers(images.length, w, h);
+      let top = 0;
+      images.forEach((el, index) => {
+        const { x, y, size, tilt } = spots[index];
+        // Positions and paper size stay proportional through a live resize.
+        const pct = n => (n * 100).toFixed(4);
+        el.style.setProperty('--size', `min(${pct(size/w)}cqw,${pct(size/h)}cqh,240px)`);
+        el.style.setProperty('--r', tilt.toFixed(2) + 'deg');
+        const place = (u, v) => {
+          el.style.setProperty('--x', pct(u) + '%');
+          el.style.setProperty('--y', pct(v) + '%');
         };
-        const onEnd = (e) => {
-          if (e.pointerId !== activeId) return;
-          activeId = null;
-          document.removeEventListener('pointermove', onMove);
-          document.removeEventListener('pointerup', onEnd);
-          document.removeEventListener('pointercancel', onEnd);
-        };
-
-        el.addEventListener('pointerdown', (e) => {
+        place(x/w,y/h);
+        let drag;
+        el.addEventListener('pointerdown', e => {
+          if (e.button !== 0 || e.isPrimary === false) return;
           e.preventDefault();
-          e.stopPropagation();
-          activeId = e.pointerId;
-          const r = stage.getBoundingClientRect();
-          const er = el.getBoundingClientRect();
-          baseLeft = er.left + er.width  / 2 - r.left;
-          baseTop  = er.top  + er.height / 2 - r.top;
-          sx = e.clientX; sy = e.clientY;
-          // Freeze the fly-in animation at its final pose and switch to px.
-          el.style.animation = 'none';
-          el.style.opacity   = '1';
-          el.style.transform = `translate(-50%, -50%) rotate(${rot}deg)`;
-          el.style.left = baseLeft + 'px';
-          el.style.top  = baseTop  + 'px';
-          el.style.zIndex = String((Date.now() % 100000) + 10);
-          document.addEventListener('pointermove', onMove, { passive: false });
-          document.addEventListener('pointerup', onEnd);
-          document.addEventListener('pointercancel', onEnd);
+          const r = el.getBoundingClientRect();
+          drag = { id:e.pointerId, dx:e.clientX - r.left - r.width/2, dy:e.clientY - r.top - r.height/2 };
+          el.setPointerCapture(e.pointerId);
+          el.style.zIndex = String(++top);
         });
+        el.addEventListener('pointermove', e => {
+          if (!drag || drag.id !== e.pointerId) return;
+          const r = stage.getBoundingClientRect(), box = el.getBoundingClientRect();
+          const keep = (p, extent, limit) => Math.max(extent/2, Math.min(limit - extent/2, p)) / limit;
+          place(keep(e.clientX - drag.dx - r.left, box.width, r.width),
+                keep(e.clientY - drag.dy - r.top, box.height, r.height));
+        });
+        el.addEventListener('lostpointercapture', () => { drag = null; });
       });
+      stage.classList.add('ready');
     }
 
     function initCarousel() {
@@ -623,18 +828,127 @@
       else if (currentModal) closeModal();
     });
     window.addEventListener('hashchange', () => {
+      if (lightbox.classList.contains('open')) closeLightbox();
+      if (location.hash === '#cv') {
+        if (currentModal) closeModal(true);
+        showPanel('cv',false);
+        return;
+      }
+      if (track.classList.contains('show-cv')) showPanel('works',false);
       const match = location.hash.match(/^#project=(.+)$/);
       if (!match) {
+        if (location.hash === '#stickers' || location.hash === '#works') {
+          if (location.hash === '#works' && intro.home) intro.enter(true);
+          stickerIndex.show(location.hash === '#stickers', { route: false });
+        } else if (!location.hash || location.hash === '#intro') {
+          if (stickerIndex.active) stickerIndex.show(false,{route:false,instant:true});
+          intro.back(true);
+        }
         if (currentModal) closeModal(true);
         return;
       }
-      const projectId = decodeURIComponent(match[1]);
-      const project = (window.STICKERS_DATA || []).find(item => item.id === projectId);
-      if (project && (!currentModal || currentModal.id !== projectId)) openModal(project, true);
+      openSharedProject(match[1]);
     });
 
     const lightbox = document.getElementById('image-lightbox');
     const lightboxImg = lightbox.querySelector('img');
+    const zoomFit = lightbox.querySelector('.image-lightbox-fit');
+    const zoomIn = lightbox.querySelector('.image-lightbox-in');
+    const zoomOut = lightbox.querySelector('.image-lightbox-out');
+    const zoomClose = lightbox.querySelector('.image-lightbox-close');
+    const zoomTouches = new Map();
+    let zoomSource, zoomDragged = false;
+    let zoomScale = 1, zoomX = 0, zoomY = 0;
+    const zoomMax = 6;
+
+    // Keep the point under the cursor (or the midpoint between fingers)
+    // fixed while scaling. Panning is constrained to the visible paper.
+    function zoomTo(value, fromX = 0, fromY = 0, toX = fromX, toY = fromY) {
+      const next = Math.max(1, Math.min(zoomMax, value));
+      const ratio = next / zoomScale;
+      const limit = (pos, extent) => Math.sign(pos) * Math.min(Math.abs(pos), Math.max(0, extent / 2));
+      zoomX = limit(toX + (zoomX - fromX) * ratio, lightboxImg.clientWidth * next - lightbox.clientWidth + 24);
+      const safeEdge = zoomClose.offsetTop + zoomClose.offsetHeight + 8;
+      zoomY = limit(toY + (zoomY - fromY) * ratio, lightboxImg.clientHeight * next - lightbox.clientHeight + 2 * safeEdge);
+      if (next === 1) zoomX = zoomY = 0;
+      zoomScale = next;
+      lightboxImg.style.transform = `translate3d(${zoomX}px,${zoomY}px,0) scale(${next})`;
+      lightboxImg.style.borderRadius = 4 / next + 'px';
+      lightbox.classList.toggle('is-zoomed', next > 1);
+      const pct = Math.round(next * 100) + '%';
+      zoomFit.textContent = pct;
+      zoomFit.setAttribute('aria-label', '适应窗口，当前缩放 ' + pct);
+      zoomOut.setAttribute('aria-disabled', String(next === 1));
+      zoomIn.setAttribute('aria-disabled', String(next === zoomMax));
+    }
+    function zoomPoint(e) {
+      return {x:e.clientX - lightbox.clientWidth / 2, y:e.clientY - lightbox.clientHeight / 2};
+    }
+    function zoomGesture() {
+      const [a, b = a] = zoomTouches.values();
+      return { x:(a.x+b.x)/2, y:(a.y+b.y)/2, span:Math.max(1, Math.hypot(a.x-b.x, a.y-b.y)) };
+    }
+    lightbox.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || e.target.closest('button')) return;
+      zoomDragged = zoomTouches.size > 0;
+      const point = zoomPoint(e);
+      zoomTouches.set(e.pointerId, {...point, start:point});
+      e.target.setPointerCapture(e.pointerId);
+    });
+    lightbox.addEventListener('pointermove', e => {
+      const current = zoomTouches.get(e.pointerId);
+      if (!current) return;
+      const p = zoomPoint(e);
+      if (!zoomDragged && Math.hypot(p.x-current.start.x, p.y-current.start.y) < 5) return;
+      zoomDragged = true;
+      const before = zoomGesture();
+      Object.assign(current, p);
+      const after = zoomGesture();
+      zoomTo(zoomScale * after.span / before.span, before.x, before.y, after.x, after.y);
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      lightbox.addEventListener(type, e => zoomTouches.delete(e.pointerId));
+    }
+    lightbox.addEventListener('wheel', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      const p = zoomPoint(e);
+      const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 240 : 1);
+      zoomTo(zoomScale * Math.exp(-dy * (e.ctrlKey ? .01 : .003)), p.x, p.y);
+    }, {passive:false});
+    lightbox.addEventListener('click', e => {
+      const button = e.target.closest('button');
+      if (button === zoomClose) return closeLightbox();
+      if (button) {
+        const action = button.dataset.zoom;
+        return zoomTo(action === 'fit' ? 1 : zoomScale * (action === 'in' ? 1.5 : 1/1.5));
+      }
+      if (zoomDragged) return;
+      if (e.target === lightbox) return closeLightbox();
+      if (e.target === lightboxImg) {
+        const p = zoomPoint(e);
+        zoomTo(zoomScale >= zoomMax ? 1 : zoomScale * 2, p.x, p.y);
+      }
+    });
+    lightbox.addEventListener('keydown', e => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'Tab') {
+        const controls = [...lightbox.querySelectorAll('button')].filter(b => !b.disabled);
+        const i = controls.indexOf(document.activeElement);
+        e.preventDefault();
+        controls[(i + controls.length + (e.shiftKey ? -1 : 1)) % controls.length].focus();
+        return;
+      }
+      const pan = {ArrowLeft:[60,0], ArrowRight:[-60,0], ArrowUp:[0,60], ArrowDown:[0,-60]}[e.key];
+      if (pan) zoomTo(zoomScale, 0, 0, ...pan);
+      else if (e.key === '+' || e.key === '=') zoomTo(zoomScale * 1.5);
+      else if (e.key === '-') zoomTo(zoomScale / 1.5);
+      else if (e.key === '0') zoomTo(1);
+      else return;
+      e.preventDefault();
+    });
+    window.addEventListener('resize', () => { if (zoomSource) zoomTo(zoomScale); });
+    lightboxImg.addEventListener('load', () => { if (zoomSource) zoomTo(zoomScale); });
     overlay.addEventListener('error', event => {
       const img = event.target.closest?.('img[data-full-src]');
       if (!img || img.dataset.fullFallback) return;
@@ -642,15 +956,28 @@
       img.src = img.dataset.fullSrc;
     }, true);
     function closeLightbox() {
+      zoomTouches.clear();
+      zoomSource?.focus({preventScroll:true});
+      zoomSource = null;
       lightbox.classList.remove('open');
       lightbox.setAttribute('aria-hidden', 'true');
+      lightboxImg.onerror = null;
       lightboxImg.removeAttribute('src');
     }
     function showLightbox(img) {
+      zoomSource = img;
+      zoomDragged = false;
+      zoomTo(1);
+      const preview = img.currentSrc || img.src;
+      lightboxImg.onerror = () => {
+        lightboxImg.onerror = null;
+        if (preview) lightboxImg.src = preview;
+      };
       lightboxImg.src = img.dataset.fullSrc || img.currentSrc || img.src;
       lightboxImg.alt = img.alt || '放大查看';
       lightbox.classList.add('open');
       lightbox.setAttribute('aria-hidden', 'false');
+      zoomClose.focus({preventScroll:true});
     }
     overlay.addEventListener('click', e => {
       const img = e.target.closest('.dp-long img, .ip-page img');
@@ -661,218 +988,329 @@
         e.preventDefault(); showLightbox(e.target);
       }
     });
-    lightbox.addEventListener('click', e => { if (e.target === lightbox || e.target.closest('.image-lightbox-close')) closeLightbox(); });
     window.__modalApi = { open: openModal, close: closeModal };
 
-    // ── project progress navigation ──
-    // Only authored projects participate. Synthetic IP sticker entries are
-    // deliberately excluded so illustrations remain a free-explore layer.
-    const projectNav = document.getElementById('project-progress');
-    const projectList = document.getElementById('project-progress-list');
-    const projectCard = document.getElementById('project-card');
-    const projectCardContent = document.getElementById('project-card-content');
+    // Keyboard navigation and the collection use the same set of project stickers.
     const projectItems = (window.STICKERS_DATA || [])
       .filter(project => !project.hidden && project.kind !== 'illustration-ip');
     let activeProjectIndex = 0;
-    let wheelTargetIndex = null;
-    let wheelDelta = 0;
-    let wheelDirection = 0;
-    let wheelCommitTimer = null;
-    let projectCardHideTimer = null;
-    const ORGANIZATION_TAGS = {
-      Tars: 'assets/tags/tars.svg?v=20261005',
-      IKEA: 'assets/tags/ikea.svg?v=20261005',
-      '个人': 'assets/tags/sevnana.svg?v=20261005',
-      '小红书': 'assets/tags/xiaohongshu.svg?v=20261005',
-      '知乎': 'assets/tags/zhihu.svg?v=20261005',
+    const featureCopy = document.getElementById('feature-copy');
+    const featureTitle = document.getElementById('feature-title');
+    const featureSubtitle = document.getElementById('feature-subtitle');
+    const featureDescription = document.getElementById('feature-description');
+    const featurePeriod = document.getElementById('feature-period');
+    const featurePreview = document.getElementById('feature-preview');
+    const monthNames = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+    let featureFade, previewProject;
+
+    // Index the same first page as the detail reader. Keep the node size
+    // fixed while switching so a late image cannot replace a newer focus.
+    function updateFeaturePreview(project) {
+      const ip = project.ipName && window.__ipManifest?.ips?.find(item => item.name === project.ipName);
+      const cover = (ip || project).longImages?.[0] || project.feature?.cover;
+      const pages = cover ? [cover] : ip?.stickers?.slice(0,6) || [project.sticker];
+      previewProject = project;
+      featurePreview.setAttribute('aria-label','查看' + project.name + '详情');
+      featurePreview.classList.toggle('is-sheet',pages.length > 1);
+      const images = pages.filter(Boolean).map(src => {
+        const img = document.createElement('img');
+        img.alt = '';
+        img.draggable = false;
+        img.decoding = 'async';
+        img.onerror = () => { img.onerror = null; img.src = project.sticker; };
+        img.src = encodeURI(detailMobilePreviewSource(src));
+        return img;
+      });
+      featurePreview.replaceChildren(...images);
+    }
+
+    // The title and period always come from the detail record. The compact
+    // summaries sit next to that record so projects can be reordered safely.
+    function showFeature(project) {
+      if (!project) return;
+      const key = project.ipName || project.id;
+      if (featureCopy.dataset.project === key) return;
+      const changed = !!featureCopy.dataset.project;
+      const index = projectItems.findIndex(item => item.id === project.id);
+      if (index >= 0) activeProjectIndex = index;
+      const text = project.feature || project;
+      const period = project.period && project.period !== '—' ? project.period : '';
+      featureCopy.dataset.project = key;
+      featureTitle.textContent = project.name;
+      featureSubtitle.textContent = text.subtitle || project.organization || '';
+      featureDescription.textContent = text.description || '';
+      featurePeriod.textContent = period.replace(/(\d{4})\.(\d{2})/g,
+        (_, year, month) => monthNames[Number(month) - 1] + ' ' + year);
+      featurePeriod.hidden = !period;
+      updateFeaturePreview(project);
+      if (/^\d{4}(?:\.\d{2})?$/.test(period)) featurePeriod.dateTime = period.replace('.', '-');
+      else featurePeriod.removeAttribute?.('datetime');
+      featureFade?.cancel();
+      if (changed && !reduceMotion()) {
+        featureFade = featureCopy.animate?.([{ opacity: .55 }, { opacity: 1 }], {
+          duration: 145, easing: 'ease-out'
+        });
+      }
+    }
+    showFeature(projectItems[0]);
+
+    function selectProject(index) {
+      if (!projectItems.length) return;
+      const next = Math.max(0, Math.min(index, projectItems.length - 1));
+      const project = projectItems[next];
+      if (window.__room?.focusProject?.(project.id) === false) return;
+      activeProjectIndex = next;
+      stickerIndex.updateEnd();
+    }
+
+    const topbar = document.querySelector('.ui-topbar');
+    function updateNavTone(inIndex) {
+      const onPaper = track.classList.contains('show-cv');
+      topbar.classList.toggle('on-paper', onPaper);
+      document.querySelector('meta[name="theme-color"]').content = onPaper ? '#fafaf8' : '#000000';
+    }
+    // The same square glyphs move between a column and a row. Separate
+    // horizontally first, then lower 加, so the two never cross in a resize.
+    function signatureLayout(w, h, copyBottom) {
+      const between = (a,b,t) => a + (b-a)*t;
+      const progress = (a,b) => {
+        const t = Math.max(0, Math.min(1, (w/h-a)/(b-a)));
+        return t*t*(3-2*t);
+      };
+      const x = progress(.56,.90), y = progress(.90,1.17);
+      const dx = x * (1044.8363/487-1), dy = (1-y) * 320.3685/276.337;
+      const space = h - copyBottom - Math.max(14, .05*h);
+      const size = Math.max(1, Math.min(
+        between(w * 276.337/402, w * 487/1280, x),
+        between(h * 276.337/874, .66*h, y),
+        space/(1+dy), .92*w/(1+dx)
+      ));
+      const mix = (x+y)/2;
+      return {
+        size, width: size*(1+dx), height: size*(1+dy), row: y === 1,
+        inset: size * between(.663/276.337, .1637/487, x),
+        lightRight: size * between(42/276.337, 486.5/487, x),
+        lightBottom: size * between(315.5/276.337, 215/487, y),
+        lightWidth: size * between(970/276.337, 1215/487, mix), mix
+      };
+    }
+
+    // Cap gesture capture by time, not a required pause between wheel events.
+    // The pole accepts scrolling before the last sticker has popped in.
+    const intro = (() => {
+      const board = document.querySelector('.board-page');
+      const welcome = document.getElementById('welcome');
+      const room = document.getElementById('room-canvas');
+      const advance = document.getElementById('welcome-next');
+      const copy = welcome.querySelector('.welcome-copy');
+      function fitSignature() {
+        const w = welcome.clientWidth, h = welcome.clientHeight;
+        if (!w || !h) return;
+        const box = signatureLayout(w, h, copy.offsetTop + copy.offsetHeight);
+        const set = (prop,value) => welcome.style.setProperty(prop,value+'px');
+        set('--glyph',box.size);
+        set('--name-w',box.width);
+        set('--name-h',box.height);
+        set('--name-inset',box.inset);
+        set('--light-right',box.lightRight);
+        set('--light-bottom',box.lightBottom);
+        set('--light-w',box.lightWidth);
+        welcome.style.setProperty('--wide-mix',String(box.mix));
+        welcome.classList.toggle('name-in-row',box.row);
+      }
+      fitSignature();
+      if (window.ResizeObserver) {
+        const watcher = new ResizeObserver(fitSignature);
+        watcher.observe(welcome);
+        watcher.observe(copy);
+      } else window.addEventListener('resize',fitSignature);
+      let home = !/^#(stickers|works|project=)/.test(location.hash);
+      let ready = false, entered = false, swipe, waiting = false;
+      let lastWheel = -Infinity, burst = 0, captureUntil = -Infinity, startedAtTop = false;
+      let switchingUntil = 0, pauseTimer;
+      const blocked = () => currentModal || track.classList.contains('show-cv');
+      function display(show, jump=false) {
+        home = show;
+        resetAim();
+        if (jump) board.classList.add('cover-jump');
+        board.classList.toggle('is-welcome', home);
+        topbar.classList.toggle('on-cover', home);
+        welcome.inert = !home;
+        room.inert = featureCopy.inert = home;
+        motionTrigger.setAttribute('aria-label', home ? '播放角色小动效' : '返回自我介绍');
+        if (jump) {
+          void board.offsetWidth;
+          board.classList.remove('cover-jump');
+        }
+      }
+      function resetAim() {
+        welcome.style.setProperty('--aim-x','0px');
+        welcome.style.setProperty('--aim-y','0px');
+      }
+      // The cone only moves over the name. No idle animation or hover loop.
+      advance.addEventListener('pointermove', e => {
+        if (!home || e.pointerType !== 'mouse' || e.buttons || reduceMotion()) return;
+        const rect = advance.getBoundingClientRect();
+        welcome.style.setProperty('--aim-x', (e.clientX-rect.left-rect.width/2)*.22+'px');
+        welcome.style.setProperty('--aim-y', (e.clientY-rect.top-rect.height/2)*.19+'px');
+      });
+      advance.addEventListener('pointerleave',resetAim);
+      display(home,true);
+      function setHash(hash) {
+        try { history.replaceState({}, '', hash || location.pathname + location.search); } catch (_) {}
+      }
+      function enter(jump=false) {
+        clearTimeout(pauseTimer);
+        if (home) {
+          display(false,jump);
+          switchingUntil = performance.now() + (jump || reduceMotion() ? 0 : 910);
+          if (!jump) setHash('#works');
+        }
+        if (!ready) { waiting = !jump; return; }
+        if (!entered || jump) window.__room?.playReveal?.(jump);
+        entered = true;
+        if (!blocked()) window.__room?.resume();
+      }
+      function back(force=false) {
+        if (!force && (blocked() || home)) return;
+        if (!force && window.__room?.isPoleBusy?.()) return;
+        display(true);
+        setHash('');
+        switchingUntil = performance.now() + (reduceMotion()?0:620);
+        clearTimeout(pauseTimer);
+        pauseTimer = setTimeout(() => { if (home) window.__room?.pause(); }, reduceMotion()?0:680);
+      }
+      function loaded() {
+        ready = true;
+        entered = false;
+        if (!home) enter(!waiting);
+        if (home || stickerIndex.active || blocked()) window.__room?.pause();
+        window.__completeRoomLoader?.();
+        window.__exitRoomLoader?.();
+      }
+      function start() {
+        if (home && !blocked() && !document.getElementById('room-loader')) enter();
+      }
+      let dragged = false;
+      advance.addEventListener('click', e => {
+        if (!dragged || !e.detail) start();
+      });
+      welcome.addEventListener('pointerdown', e => {
+        if (e.isPrimary === false || e.button > 0) return;
+        dragged = false;
+        swipe = {x:e.clientX,y:e.clientY,id:e.pointerId};
+      });
+      welcome.addEventListener('pointermove', e => {
+        if (swipe && swipe.id === e.pointerId && Math.hypot(e.clientX-swipe.x,e.clientY-swipe.y)>10) dragged=true;
+      });
+      welcome.addEventListener('pointercancel', () => {swipe=null; dragged=true;});
+      welcome.addEventListener('pointerup', e => {
+        if (!swipe || swipe.id !== e.pointerId) return;
+        const dy = swipe.y-e.clientY, dx = Math.abs(swipe.x-e.clientX);
+        if (Math.hypot(dx,dy)>10) dragged = true;
+        swipe = null;
+        if (dy>36 && dy>dx*1.2) start();
+      });
+      window.addEventListener('room:intro', () => back());
+      window.__leaveIntro = () => {
+        const fromCover = home;
+        enter(true);
+        return fromCover;
+      };
+      window.__introGate = e => {
+        const now = performance.now();
+        if (e.type === 'keydown') {
+          if (document.getElementById('room-loader')) return true;
+          if (e.key===' ' && /^(BUTTON|A)$/.test(e.target.tagName)) return false;
+          if (home) {
+            if (['ArrowDown','PageDown',' '].includes(e.key)) {
+              e.preventDefault();
+              if (!e.repeat) start();
+            }
+            return e.key!=='End';
+          }
+          if (e.key==='Home' || (['ArrowUp','PageUp'].includes(e.key) && window.__room?.atPoleStart?.())) {
+            e.preventDefault();
+            if (!e.repeat && now>=switchingUntil) back();
+            return true;
+          }
+          return false;
+        }
+        const dy = e.deltaY * (e.deltaMode===1?16:e.deltaMode===2?innerHeight:1);
+        if (e.shiftKey || Math.abs(e.deltaX)>Math.abs(dy)) return home;
+        const fresh = now-lastWheel > 120 || dy*burst < 0;
+        if (fresh) {
+          burst=0; captureUntil=-Infinity;
+          startedAtTop = !home && window.__room?.atPoleStart?.();
+        }
+        lastWheel=now; burst+=dy;
+        if (now >= captureUntil) {
+          if (home && burst>=12 && now>=switchingUntil) {
+            start();
+            captureUntil=now+(reduceMotion()?100:460);
+          } else if (!home && startedAtTop && burst<=-26 && !window.__room?.isPoleBusy?.()) {
+            back(); captureUntil=now+420;
+          } else if (!home) return false;
+        }
+        e.preventDefault();
+        return true;
+      };
+      return {loaded,back,enter,get home(){return home;}};
+    })();
+
+    const stickerIndex = createStickerIndex({
+      projects: projectItems,
+      current: () => activeProjectIndex,
+      blocked: () => !!currentModal || track.classList.contains('show-cv'),
+      reduceMotion,
+      open: openModal,
+      step: selectProject,
+      onChange: updateNavTone
+    });
+
+    // Use the same record as the visible cover, including IP illustrations.
+    featurePreview.addEventListener('click', event => {
+      if (event.defaultPrevented || !previewProject || currentModal || intro.home ||
+          stickerIndex.active || track.classList.contains('show-cv') || window.__room?.isPoleBusy?.()) return;
+      openModal(previewProject);
+    });
+    let flatActive = false;
+    window.__openStickerFallback = () => {
+      if (flatActive) return;
+      flatActive = true;
+      const previous = window.__room && projectItems[activeProjectIndex];
+      window.__room?.pause();
+      window.dispatchEvent(new CustomEvent('room:bottom', { detail: false }));
+      window.__room = createFlatPole({
+        canvas: document.getElementById('room-canvas'),
+        projects: projectItems, index: stickerIndex,
+        showFeature, open: openModal,
+        blocked: () => track.classList.contains('show-cv') || !!currentModal
+      });
+      if (previous) window.__room.focusProject(previous.id);
+      intro.loaded();
     };
 
-    function projectCardMarkup(project) {
-      const period = String(project.period || '—').replace(/\b20(\d{2})/g, '$1');
-      const type = project.subtitle
-        ? `<span class="project-card-type">${project.subtitle}</span>`
-        : '';
-      const organizationTag = ORGANIZATION_TAGS[project.organization]
-        ? `<img class="project-card-organization-tag" src="${ORGANIZATION_TAGS[project.organization]}" alt="${project.organization}" />`
-        : '';
-      return `
-        <div class="project-card-topline">
-          <span class="project-card-period">${period}</span>
-          ${type}
-        </div>
-    <h1 class="project-card-title">${project.name}${organizationTag}</h1>
-        <p class="project-card-description">${project.description || ''}</p>`;
-    }
-
-    function renderProjectCard(project, animate) {
-      const update = () => { projectCardContent.innerHTML = projectCardMarkup(project); };
-      gsap.killTweensOf(projectCardContent);
-      if (!animate || reduceMotion()) {
-        update();
-        gsap.set(projectCardContent, { autoAlpha: 1, filter: 'blur(0px)' });
-        return;
-      }
-      gsap.to(projectCardContent, {
-        autoAlpha: 0, filter: 'blur(6px)', duration: 0.13, ease: 'power1.in',
-        onComplete: () => {
-          update();
-          gsap.fromTo(projectCardContent,
-            { autoAlpha: 0, filter: 'blur(6px)' },
-            { autoAlpha: 1, filter: 'blur(0px)', duration: 0.3, ease: 'power3.out', overwrite: 'auto' });
-        },
-      });
-    }
-
-    function selectProject(index, options = {}) {
-      if (!projectItems.length) return;
-      const next = (index + projectItems.length) % projectItems.length;
-      const changed = next !== activeProjectIndex;
-      activeProjectIndex = next;
-      const project = projectItems[next];
-      projectList.querySelectorAll('.project-progress-item').forEach((item, itemIndex) => {
-        const active = itemIndex === next;
-        item.classList.toggle('is-active', active);
-        item.setAttribute('aria-current', active ? 'true' : 'false');
-      });
-      renderProjectCard(project, changed || options.animate);
-      setProjectCardVisible(options.showCard === true);
-      if (options.focus !== false && window.__room && window.__room.focusProject) {
-        window.__room.focusProject(project.id);
-      }
-    }
-
-    function setProjectCardVisible(visible) {
-      projectCard.classList.toggle('is-visible', visible);
-    }
-
-    function setProjectNavHover(index = null) {
-      const items = [...projectList.querySelectorAll('.project-progress-item')];
-      items.forEach((item, itemIndex) => {
-        const distance = index == null ? Infinity : Math.abs(itemIndex - index);
-        item.classList.toggle('is-hovered', itemIndex === index);
-        item.classList.toggle('is-near-hover', distance === 1);
-        if (!reduceMotion()) {
-          gsap.to(item.querySelector('.project-progress-mark'), {
-            x: 0,
-            scaleX: distance === 1 ? 1.28 : distance === 2 ? 1.1 : 1,
-            duration: 0.26,
-            ease: 'power3.out',
-            overwrite: 'auto',
-            transformOrigin: 'left center',
-          });
-        }
-      });
-    }
-
-    function showProjectCardBriefly() {
-      clearTimeout(projectCardHideTimer);
-      projectCardHideTimer = setTimeout(() => setProjectCardVisible(false), 1800);
-    }
-
-    function stepProjectByWheel(deltaY) {
-      if (!projectItems.length || currentModal || track.classList.contains('show-cv')) return;
-      if (Math.abs(deltaY) < 4) return;
-      // Accumulate a short burst before applying it. This lets a fast swipe
-      // move 01 → 03 in one intentional transition instead of visibly
-      // visiting 02 for a frame on the way.
-      const direction = Math.sign(deltaY);
-      if (wheelDirection && direction !== wheelDirection) wheelDelta = 0;
-      wheelDirection = direction;
-      wheelTargetIndex ??= activeProjectIndex;
-      wheelDelta += deltaY;
-      const unit = 80;
-      const steps = Math.min(3, Math.floor(Math.abs(wheelDelta) / unit));
-      if (steps) {
-        wheelTargetIndex = (wheelTargetIndex + direction * steps + projectItems.length) % projectItems.length;
-        wheelDelta -= direction * steps * unit;
-      }
-      clearTimeout(wheelCommitTimer);
-      wheelCommitTimer = setTimeout(() => {
-        const target = wheelTargetIndex;
-        wheelTargetIndex = null;
-        wheelDelta = 0;
-        wheelDirection = 0;
-        if (target != null && target !== activeProjectIndex) {
-          selectProject(target, { animate: false, showCard: true });
-          showProjectCardBriefly();
-        }
-      }, 130);
-    }
-
-    if (projectItems.length) {
-      projectList.innerHTML = projectItems.map((project, index) => `
-        <button class="project-progress-item${index === 0 ? ' is-active' : ''}" type="button"
-                data-project-index="${index}" aria-current="${index === 0 ? 'true' : 'false'}"
-                aria-label="切换至：${project.name}">
-          <span class="project-progress-mark" aria-hidden="true"></span>
-          <span class="project-progress-name">${project.name}</span>
-        </button>`).join('');
-      renderProjectCard(projectItems[0], false);
-      projectList.addEventListener('click', event => {
-        const item = event.target.closest('.project-progress-item');
-        if (item) selectProject(Number(item.dataset.projectIndex));
-      });
-      projectList.querySelectorAll('.project-progress-item').forEach((item, index) => {
-        item.addEventListener('pointerenter', event => {
-          if (event.pointerType !== 'mouse') return;
-          setProjectNavHover(index);
-        });
-        item.addEventListener('pointerleave', event => {
-          if (event.pointerType !== 'mouse') return;
-          setProjectNavHover();
-        });
-      });
-      projectNav.addEventListener('wheel', event => {
-        event.preventDefault();
-        stepProjectByWheel(event.deltaY);
-      }, { passive: false });
-      document.addEventListener('keydown', event => {
-        const target = event.target;
-        const isTyping = target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
-        if (isTyping || currentModal || track.classList.contains('show-cv')) return;
-        if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
-          event.preventDefault();
-          selectProject(activeProjectIndex + 1);
-        } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
-          event.preventDefault();
-          selectProject(activeProjectIndex - 1);
-        }
-      });
-      // Sticker hover is the source of truth for the contextual card. The
-      // Three.js scene emits these events only after its hover-intent delay,
-      // so passing across the pole never flickers the UI.
-      window.addEventListener('room:stickerfocus', event => {
-        clearTimeout(projectCardHideTimer);
-        const index = projectItems.findIndex(item => item.id === event.detail?.id);
-        if (index >= 0) selectProject(index, { focus: false, showCard: true });
-        else if (event.detail?.sticker?.kind === 'illustration-ip') {
-          renderProjectCard(event.detail.sticker, true);
-          setProjectCardVisible(true);
-        } else setProjectCardVisible(false);
-      });
-      window.addEventListener('room:stickerblur', () => {
-        clearTimeout(projectCardHideTimer);
-        setProjectCardVisible(false);
-      });
-      // Chrome on macOS exposes a two-finger trackpad swipe as a wheel event.
-      // The room forwards that wheel event here so the same one-project-at-a-
-      // time navigation works whether the pointer is on the rail or canvas.
-      window.addEventListener('room:projectwheel', event => stepProjectByWheel(event.detail?.deltaY || 0));
-    }
-
     // ── panel slide ──
-    function showPanel(name) {
+    function showPanel(name, route=true) {
       const cv = (name === 'cv');
+      stickerIndex.suspend();
       track.classList.toggle('show-cv', cv);
-      document.querySelector('.ui-tabs').setAttribute('data-active', name);
+      document.querySelector('.app-panel-works').inert = cv;
+      document.querySelector('.app-panel-cv').inert = !cv;
+      tabWorks.setAttribute('aria-current', cv ? 'false' : 'page');
+      tabCv.setAttribute('aria-current', cv ? 'page' : 'false');
       tabWorks.classList.toggle('active', !cv);
       tabCv   .classList.toggle('active',  cv);
-      const topbar = document.querySelector('.ui-topbar');
-      dlBtn.style.display     = cv ? '' : 'none';
-      projectNav.classList.toggle('is-hidden', cv);
-      projectCard.classList.toggle('is-hidden', cv);
-      if (cv) setProjectCardVisible(false);
-      if (!cv) window.__room && window.__room.resume();
+      dlBtn.style.display = cv ? '' : 'none';
+      updateNavTone(stickerIndex.active);
+      const hash = cv ? '#cv' : stickerIndex.active ? '#stickers' : '#works';
+      if (route && location.hash !== hash) {
+        try { history.replaceState({}, '', hash); }
+        catch (_) { /* A local preview may disallow history writes. */ }
+      }
+      motionTrigger.setAttribute('aria-label', !cv && intro.home ? '播放角色小动效' : '返回自我介绍');
+      if (!cv && !stickerIndex.active && !intro.home) window.__room?.resume();
       // The blur is resume-only: clear it before the work panel starts moving.
       if (!cv) topbar.classList.remove('with-blur');
       gsap.to(track, {
@@ -891,13 +1329,18 @@
     document.querySelectorAll('[data-panel]').forEach(el => {
       el.addEventListener('click', (e) => {
         e.preventDefault();
-        showPanel(el.dataset.panel);
+        if (el === tabWorks) {
+          const fromCv = track.classList.contains('show-cv');
+          if (stickerIndex.active) stickerIndex.show(false, { instant: fromCv });
+          if (intro.home) intro.enter(fromCv);
+          if (fromCv) showPanel('works');
+        } else showPanel('cv');
       });
     });
     if (location.hash === '#cv') showPanel('cv');
 
     // wechat row copy
-    document.getElementById('wechat-row').addEventListener('click', function () {
+    document.getElementById('wechat-row')?.addEventListener('click', function () {
       const hint = document.getElementById('copy-hint');
       navigator.clipboard.writeText('15575824630').then(() => {
         hint.textContent = '✓ 已复制';
@@ -910,46 +1353,36 @@
   </script>
 
   <script>
-    // Open a shared project URL immediately; the 3D homepage can finish loading behind it.
-    const initialProjectRoute = location.hash.match(/^#project=(.+)$/);
-    if (initialProjectRoute) {
-      const initialProject = (window.STICKERS_DATA || []).find(
-        item => item.id === decodeURIComponent(initialProjectRoute[1])
-      );
-      if (initialProject) window.__modalApi.open(initialProject, true);
+    function openSharedProject(value) {
+      let id;
+      try { id = decodeURIComponent(value); } catch (_) { return; }
+      const project = stickerIndex.getProject(id);
+      if (!project || currentModal?.id === id) return;
+      const group = stickerIndex.categoryFor(id);
+      if (history.state?.fromIndex || (!history.state?.project && (group === 'illustration' || group === 'vibe'))) {
+        stickerIndex.show(true, {instant:true, route:false});
+        stickerIndex.setCategory(group,id);
+      } else if (intro.home) intro.enter(true);
+      window.__modalApi.open(project,true);
     }
+    const initialProjectRoute = location.hash.match(/^#project=(.+)$/);
+    if (initialProjectRoute) openSharedProject(initialProjectRoute[1]);
   </script>
 
   <!-- 3D room (module) -->
-  <script type="module">
-    import { initRoom, addStickers, finishStickerRegistration, focusProject, pause, resume, playReveal, peelLoaderLogo } from './js/room3d.js?v=20261007-intro-reveal-after-loader-v1';
-    window.__peelRoomLoaderLogo = peelLoaderLogo;
+  <script type="module" onerror="window.__showRoomFallback?.()">
+    import { initRoom, addStickers, finishStickerRegistration, focusProject, pause, resume, playReveal, atPoleStart, captureIndexPose, panPole, rotatePole, isPoleBusy } from './js/room3d.js?v=20261222-cover';
+    import { createIndexPeel } from './js/sticker-peel.js?v=20261222-unified';
+    stickerIndex.setPeel(createIndexPeel);
+    createFlatPole.makePeel = createIndexPeel;
     const container = document.getElementById('room-canvas');
-    const introLoader = document.getElementById('room-loader');
-    const introStartedAt = performance.now();
-    let introReady = false;
-    const finishIntro = () => {
-      if (introReady) return;
-      introReady = true;
-      window.__completeRoomLoader?.();
-      const remaining = Math.max(0, 2000 - (performance.now() - introStartedAt));
-      setTimeout(() => {
-        // Finish the logo peel and remove the opaque loader first. Then the
-        // camera turn and staggered sticker entrance can be seen unobstructed.
-        Promise.resolve(window.__exitRoomLoader?.()).finally(() => {
-          try { playReveal(); }
-          catch (error) { console.error('[portfolio] reveal failed:', error); window.__showRoomFallback?.(); }
-        });
-      }, remaining);
-    };
+    const finishIntro = () => { if (!flatActive) intro.loaded(); };
     let roomAvailable = false;
     try {
-      initRoom({ container, modalApi: window.__modalApi, onReady: finishIntro });
+      initRoom({ container, modalApi: window.__modalApi, onReady: finishIntro, onFeature: showFeature });
       roomAvailable = true;
-      window.__forceRoomReveal = () => {
-        try { finishIntro(); }
-        catch (error) { console.error('[portfolio] forced reveal failed:', error); window.__showRoomFallback?.(); }
-      };
+      window.__room = { focusProject, pause, resume, captureIndexPose, panPole, rotatePole, isPoleBusy, playReveal, atPoleStart };
+      window.__forceRoomReveal = window.__showRoomFallback;
     } catch (error) {
       console.error('[portfolio] 3D room initialization failed:', error);
       window.__showRoomFallback?.();
@@ -959,7 +1392,7 @@
     // sticker-data entry (kind='illustration-ip'), and add them alongside the
     // hand-written STICKERS_DATA so they share the same cylinder placement.
     // Display labels for IP folder names. The manifest only has the folder
-    // slug (e.g. "tianjin"); use this map to show a real name on hover. Add
+    // slug (e.g. "tianjin"); use this map for readable collection names. Add
     // entries here as new IPs go into assets/stickers/ip-stickers/.
     const IP_LABELS = {
       tianjin: '天津跳水队',
@@ -970,7 +1403,7 @@
       try {
         const fetchManifest = async path => {
           const controller = new AbortController();
-          const timeout = setTimeout(() => controller.abort(), 4500);
+          const timeout = setTimeout(() => controller.abort(), 2600);
           try {
             const response = await fetch(path, { cache: 'no-cache', signal: controller.signal });
             return response.ok ? await response.json() : null;
@@ -988,28 +1421,25 @@
         if (!m) return [];
         // 合并可选清单；两份清单并行请求且都有超时，不影响首页启动。
         m.ips = [...(m.ips || []), ...(mp?.ips || [])];
-        // Cylinder shows just a teaser per IP — 2–3 random stickers, not the
-        // full set. The detail page still draws every sticker from the manifest.
+        // Match the six illustrations in the two layouts on every visit.
+        // The detail page still uses the full collection in its original order.
+        const picks = { ciji: [0, 4], tianjin: [10, 7], keaitianqi: [1, 10] };
         const out = [];
-        for (const ip of (m.ips || [])) {
-          const pool = ip.stickers.slice();
-          // Fisher-Yates shuffle
-          for (let k = pool.length - 1; k > 0; k--) {
-            const j = Math.floor(Math.random() * (k + 1));
-            [pool[k], pool[j]] = [pool[j], pool[k]];
-          }
+        for (const ip of m.ips) {
+          const pool = (picks[ip.name] || [0, 1])
+            .map((index, i) => ip.stickers[index] || ip.stickers[i]).filter(Boolean);
           const pickCount = Math.min(pool.length, 2); // always 2 per IP
           const label = ip.label || IP_LABELS[ip.name] || ip.name;
           for (let i = 0; i < pickCount; i++) {
             const teaserIndex = out.length;
-            const sideOffsets = [-0.62, 0.92, -0.34, 1.10, 0.48, -0.78];
-            const yPattern = [5.4, -3.8, 1.3, 4.2, -5.1, -0.3];
+            const sideOffsets = [-0.77, 0.82, -0.74, 0.77, -0.77, 0.79];
+            const yPattern = [4.51, -3.10, 2.55, 5.17, -4.22, .72];
             out.push({
               id: `ip-${ip.name}-${i}`,
               kind: 'illustration-ip',     // tells modal to use the IP detail page
               category: 'illus',
               ipName: ip.name,             // which IP family this belongs to
-              name: label,                 // shown in the hover tag
+              name: label,
               sticker: encodeURI(pool[i]),
               tags: [], metrics: [],
               description: ip.description || '独立创作的角色插画与贴纸探索。',
@@ -1033,18 +1463,22 @@
         return [];
       }
     }
-    // Start the core project stickers immediately. The IP manifest can be
-    // slow or unavailable and should never hold the whole room behind it.
-    if (roomAvailable) {
-      addStickers((window.STICKERS_DATA || []).filter(project => !project.hidden));
-      // The core project set can reveal as soon as its own textures are ready.
-      // IP artwork loads independently and never gates the homepage.
-      finishStickerRegistration();
-      loadIpStickers().then(ipItems => {
-        if (ipItems.length) addStickers(ipItems);
-      });
-      window.__room = { focusProject, pause, resume };
-    }
+    // Start the core project stickers at once. Only one registration pass
+    // can release the loader, including on a slow or missing IP manifest.
+    if (roomAvailable) addStickers(projectItems);
+    loadIpStickers().then(items => {
+      window.__illustrationItems = items;
+      stickerIndex.setIllustrations(items);
+      if (initialProjectRoute && location.hash === initialProjectRoute[0]) openSharedProject(initialProjectRoute[1]);
+      if (roomAvailable && !flatActive) {
+        if (items.length) addStickers(items);
+        finishStickerRegistration();
+      }
+    }).catch(error => {
+      console.error('[portfolio] sticker setup failed:',error);
+      if (!flatActive) window.__showRoomFallback?.();
+    });
   </script>
+  <script src="js/motes.js?v=20261222-cover"></script>
 </body>
 </html>

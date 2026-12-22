@@ -6,9 +6,33 @@
  */
 
 const STICKERS_DATA = [
+  {
+    id: 'kanshan',
+    name: '看山 AI',
+    indexName: '知乎 AI 搜索',
+    category: 'portfolio',
+    surface: 'wall',
+    sticker: 'assets/stickers/kanshan.png',
+    organization: '知乎',
+    subtitle: 'AI 搜索体验升级',
+    period: '2026.11',
+    feature: {
+      subtitle: '知乎 AI 搜索体验升级',
+      description: '把知乎 AI 搜索和看山串起来。用户可以在综合页读 AI 回答、对照社区经验，有了更具体的问题，再接着问看山。'
+    },
+    description: '在知乎搜「AI 眼镜值得买吗」，有人想先看结论，有人想对照真实体验，还有人想结合预算继续问。我负责这次搜索体验升级，从入口实验、结果页布局和回答排版，到把当前问题带进看山继续聊。',
+    role: '整体体验设计',
+    tags: ['AI 搜索', '对话体验', '阅读排版'],
+    longImages: Array.from({length:18}, (_,i) => 'assets/project-previews/kanshan/' + (i+1) + '.webp'),
+    ix: .55, iy: .05, rot: 0,
+  },
   // ── VIBE ──────────────────────────────────────
   {
     id: 'shenghuoyin',
+    feature: {
+      subtitle: '用日常收集的字母写诗',
+      description: '拍下路牌、招牌和包装上的字母，存进自己的字母库。输入当下的心情，AI 就能用收集来的字母拼出一首短诗。',
+    },
     category: 'vibe',
     surface: 'wall',           // left wall area
     name: '生活印诗机',
@@ -49,6 +73,11 @@ const STICKERS_DATA = [
   },
   {
     id: 'tashi',
+    feature: {
+      cover: 'assets/vibe/tars-home.jpg',
+      subtitle: '智能硬件品牌官网原型',
+      description: '用滚动和画面转场串起品牌故事。我用 Cursor 把首页设计做成可交互的原型，边体验边调整浏览节奏。',
+    },
     category: 'vibe',
     surface: 'wall',           // right wall area
     name: '它石智航官网',
@@ -72,6 +101,10 @@ const STICKERS_DATA = [
   // ── PORTFOLIO ──────────────────────────────────
   {
     id: 'zhihu-circle-ai',
+    feature: {
+      subtitle: '给圈子配一位 AI 管理员',
+      description: '主理人可以定制管理员的形象和回复风格，选择让它参与评论、加精或处理低质内容，也能回看每次操作。',
+    },
     category: 'portfolio',
     surface: 'wall',
     name: '知乎圈子 AI',
@@ -112,6 +145,10 @@ const STICKERS_DATA = [
   },
   {
     id: 'gather',
+    feature: {
+      subtitle: '把家庭照片串成故事',
+      description: '从一张照片开始，用贴纸整理家人留下的生活片段，把散落在相册里的回忆串成可以分享的家庭故事。',
+    },
     category: 'vibe',
     surface: 'wall',
     name: 'Gather',
@@ -157,7 +194,18 @@ const STICKERS_DATA = [
     size: 'normal',
   },
   {
+    category: 'vibe', organization: '个人项目', demoType: 'iframe',
+    id: 'vibe-ppj', name: '碰碰集', subtitle: '手势对战游戏',
+    poleScale: .83, longImages: ['assets/vibe/ppj-play.webp'],
+    sticker: 'assets/vibe/ppj.webp', demoUrl: 'https://ppj.sevnana.cn/', demoAspect: 'phone',
+    description: '集气、发波，还是防守？把小时候课间玩的手势游戏，搬到了屏幕上。'
+  },
+  {
     id: 'ikea-aigc',
+    feature: {
+      subtitle: '为宜家商品制作 AI 视频',
+      description: '把脚本、画面和视频生成串在一条工作流程里。设计师能套用品牌预设，逐步调整内容，给更多商品配上视频。',
+    },
     category: 'portfolio',
     surface: 'wall',
     name: '宜家 AIGC 生产引擎',
@@ -204,6 +252,10 @@ const STICKERS_DATA = [
   },
   {
     id: 'ikea-guide',
+    feature: {
+      subtitle: '门店里的 AI 购物助手',
+      description: '在宜家门店，顾客可以直接问两款商品有什么区别，看参数对比，再跟着货架指引找到想买的那一款。',
+    },
     category: 'portfolio',
     surface: 'floor',          // floor area
     name: '宜家虚拟导购助手',
@@ -258,9 +310,21 @@ const STICKERS_DATA = [
   },
   // 部分项目拆在 js/stickers-private.js（原 NDA 拆分，全站公开后等价）。
 
+  {
+    category: 'vibe', organization: '个人项目', demoType: 'iframe',
+    id: 'vibe-twelve', name: '十二件事', subtitle: '年度折页小刊',
+    poleScale: .71, longImages: ['assets/vibe/twelve-cover.webp'],
+    sticker: 'assets/vibe/twelve.webp', demoUrl: 'https://year-in-twelve-vercel.vercel.app/',
+    description: '从相册里挑出十二件想记住的小事，把这一年折成一本小刊。'
+  },
+
   // ── STUDIO ─────────────────────────────────────
   {
     id: 'hci-studio',
+    feature: {
+      subtitle: '随人群变化的折叠装置',
+      description: '用计算机视觉识别人群密度，让折叠装置随着人群的聚集和散开改变形态，观察人与空间如何彼此影响。',
+    },
     category: 'studio',
     surface: 'floor',
     name: 'Crown',
@@ -306,7 +370,14 @@ const STICKERS_DATA = [
     ],
   },
 
-  // ── ILLUSTRATION ───────────────────────────────
+  {
+    category: 'vibe', organization: '个人项目', demoType: 'iframe',
+    id: 'vibe-qz', name: '青稚捕小纯', subtitle: '双人策略小游戏',
+    poleScale: .73,
+    sticker: 'assets/vibe/qz.webp', demoUrl: 'assets/vibe/qz.html',
+    demoAspect: 'phone', localPlay: true, longImages: ['assets/vibe/qz-play.webp'],
+    description: '青稚负责围堵，白小纯跳过青稚就记一次「公主抱」。堵住两枚白小纯，或攒够八次公主抱，就能获胜。支持人机对战和双人同屏。'
+  },
 ];
 
 if (typeof window !== 'undefined') window.STICKERS_DATA = STICKERS_DATA;

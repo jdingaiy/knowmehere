@@ -1,8 +1,5 @@
 /**
- * room3d.js — central cylinder ("utility pole" placeholder) with stickers
- * that wrap onto its curved surface.
- *
- * White background, one upright cylinder centred in the scene, no lighting.
+ * Interactive pole, framed off-axis beside the featured project.
  * Stickers are subdivided meshes whose vertices are projected onto the
  * cylinder so the sticker really hugs the curve. Drag uses raycasting
  * against the cylinder; the hit point gives (theta, y) and the sticker
@@ -12,46 +9,98 @@
  * return your model's (theta, y) -> world position/normal mapping.
  */
 import * as THREE from './three.module.js';
+import { createMetalMaterial, spotGLSL } from './pole-metal.js';
+import { createPoleClamps } from './pole-clamps.js';
 
-// Sticker Forge is loaded only when a sticker is focused or opened. The local
-// MIT-licensed bundle keeps peel rendering independent from the room renderer.
-const stickerForgeModule = () => import('../assets/vendor/sticker-forge/sticker-forge.es.js');
 
 const gsap = window.gsap;
 const reducedMotion = () => window.__motionReduced?.() ?? false;
 const stickerTimeUniform = { value: 0 };
+const SWEEP_SECONDS = 0.32;
+const SWEEP_SLOPE = Math.tan(23 * Math.PI / 180);
+// Convert a 23° screen-space tilt to normalized sticker coordinates. The
+// weights sum to one, keeping both corners in the sweep on any aspect ratio.
+function sweepXWeight(aspect) {
+  return aspect >= 1 ? aspect / (aspect + SWEEP_SLOPE)
+                     : aspect * SWEEP_SLOPE / (1 + aspect * SWEEP_SLOPE);
+}
+// The camera owns the reading position. Hover temporarily overrides the
+// caption only; it never snaps the camera or changes the order of stickers.
+let hoveredSticker = null, hoverX = 0, hoverClientY = 0;
+// The cut line can move under a resting pointer while vinyl flattens.
+// Preserve a small pickup area until a real pointer movement occurs.
+function stableHover(e) {
+  return hoveredSticker && hoverY === viewY && hoverAngle === cameraAngle &&
+    Math.hypot(e.clientX-hoverX,e.clientY-hoverClientY) < 5 ? hoveredSticker : null;
+}
+let hoverReadyAt = 0, hoverY = 0, hoverAngle = 0;
+// Keep the last deliberate hover lit while crossing the gap to the cover.
+let heldPreview = null;
+let readingSticker = null;
+let featuredSticker = null;
+let onFeature = null;
+function clearHover() {
+  heldPreview = hoveredSticker = null;
+  if (renderer) container.style.cursor = '';
+}
+function featureSticker(entry) {
+  if (!entry || featuredSticker === entry) return;
+  featuredSticker = entry;
+  entry.focusSince = performance.now();
+  onFeature?.(entry.data);
+}
+function syncFeature(now) {
+  if (!onFeature || !stickers.length) return;
+  // The sticker can move away from a still pointer during momentum.
+  if ((hoveredSticker || heldPreview) && (viewY !== hoverY || cameraAngle !== hoverAngle)) clearHover();
+  if (peeledStickerForDetail || dragging) return featureSticker(peeledStickerForDetail || dragging);
+  // Compare heights on the pole itself, not pixels. A resize then preserves
+  // the selection even when a phone crops part of a sticker on the right.
+  let nearest = null, distance = Infinity;
+  for (const entry of stickers) {
+    if (entry.data.kind === 'illustration-ip') continue;
+    const d = Math.abs(entry.y - viewY);
+    if (d < distance) { distance = d; nearest = entry; }
+  }
+  // 0.10 units of hysteresis on each side avoid toggling at a boundary.
+  if (!readingSticker || distance + .20 < Math.abs(readingSticker.y - viewY)) {
+    readingSticker = nearest;
+  }
+  if (hoveredSticker && now < hoverReadyAt) return;
+  if (hoveredSticker) heldPreview = hoveredSticker;
+  featureSticker(heldPreview || readingSticker);
+}
 
 const CFG = {
   poleRadius: 4.2,
-  poleHeight: 44,        // tall — extends well past the viewport top/bottom
-                         // even on narrow mobile screens (where the camera
-                         // gets pulled back and the visible world half-height
-                         // grows past the desktop value)
-  poleSegments: 96,      // smooth silhouette
-  stickerStripWidth: 1.9, // arc-length size of stickers (unit world)
-  whiteKey: 0.9,
-  whiteFeather: 0.06,
-  viewYRange: 8,         // vertical pan clamp — wide enough to reach stickers
-                         // spread around the full circle / pole height
-  sidePadPx: 80,         // screen-px padding from pole edge to viewport edge
-  camZDefault: 14,       // baseline camera distance for wide screens
+  poleHeight: 50,     // extend the metal past both tangents on tall phone screens
+  poleSegments: 256,
+  viewYRange: 6.55,     // short lead-in and run-out around the project prints
+  camZDefault: 14,
 };
 // Keep high-DPI desktop rendering crisp without paying for a full 2x backing
 // buffer across the entire tall 3D scene.
 const ROOM_PIXEL_RATIO_CAP = 1.5;
 
 let scene, camera, renderer, raycaster, pointer;
-let pole, world, poleLightMap = null;
+let pole, world;
 let rotating = null;   // pointer samples + velocity during a drag-the-pole gesture
-let viewY = 0;         // vertical pan offset (scroll / swipe)
-let cameraAngle = 0;   // camera orbit angle around the Y axis (radians)
+let viewY = CFG.viewYRange;         // vertical pan offset (scroll / swipe)
+let cameraAngle = 0;   // user-controlled orbit, independent of framing
+let cameraTravel = 1;
+const CLAMP_Y = 8.46;
+let rightSlope = 0, framing = 0;
+let entranceYaw = 0, entranceAt = null, readySent = false;
+export function atPoleStart() {
+  return viewY >= CFG.viewYRange - .01 && (panTarget == null || panTarget >= CFG.viewYRange - .01);
+}
+let narrowYaw = 0;     // width-dependent crop correction, never driven by scroll
 // Give the pole visual weight: a full-width mouse drag turns only 0.62 of a
 // revolution. Touch stays slightly more responsive, and release velocity is
 // projected into a short, velocity-led glide instead of stopping abruptly.
 const ORBIT_TURNS_PER_VIEW = 0.62;
 const ORBIT_TOUCH_TURNS_PER_VIEW = 0.72;
-const PAN_GAIN_MOUSE = 0.018;
-const PAN_GAIN_TOUCH = 0.032;
+const STICKER_HOLD_MS = 320;
 const INERTIA_DECAY_SECONDS = 0.24;
 const INERTIA_GLIDE_SECONDS = 0.72;
 const MAX_ORBIT_THROW = Math.PI * 0.42;
@@ -60,7 +109,9 @@ const MAX_PAN_THROW = 1.45;
 // Picks the shorter rotation direction. Returns a promise.
 let _rotAnim = null;
 let _inertiaAnim = null;
+let panTarget = null, panTime = 0;
 function killCameraInertia() {
+  panTarget = null;
   _inertiaAnim?.kill();
   _inertiaAnim = null;
 }
@@ -102,44 +153,74 @@ function tweenViewY(target, ms) {
   });
   return _yAnim;
 }
+
+// On narrow screens the stickers are close together. Give each description
+// about 130 CSS pixels of travel, even when the projection is much smaller.
+function unitsPerPixel() {
+  const depth = Math.hypot(camera.position.x, camera.position.z) - CFG.poleRadius;
+  const units = 2 * depth * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, container.clientHeight);
+  return Math.min(units, 1 / 108);
+}
+function stopCameraMotion() {
+  killCameraInertia();
+  _rotAnim?.kill(); _rotAnim = null;
+  _yAnim?.kill(); _yAnim = null;
+}
+function orbitRate(touch) {
+  const turns = touch ? ORBIT_TOUCH_TURNS_PER_VIEW : ORBIT_TURNS_PER_VIEW;
+  return Math.PI * 2 * turns / Math.max(touch ? 1 : 600, window.innerWidth);
+}
+// A positive scroll delta carries the artwork to the left. Trackpads send
+// their own momentum, so do not add a second fling or snap to a project.
+export function rotatePole(pixels, touch = false) {
+  if (isPoleBusy() || isPaused || !Number.isFinite(pixels) || !pixels) return;
+  clearHover();
+  stopCameraMotion();
+  cameraAngle += pixels * orbitRate(touch);
+}
+export function panPole(pixels) {
+  if (isPoleBusy() || isPaused || !Number.isFinite(pixels) || !pixels) return;
+  clearHover();
+  // Discard any unfinished travel on reversal, including an explicit
+  // navigation tween. Never quantize the delta to a project or an angle.
+  if (panTarget === null || (panTarget - viewY) * pixels > 0) {
+    stopCameraMotion();
+    panTarget = viewY;
+    panTime = performance.now();
+  }
+  const gain = unitsPerPixel();
+  const raw = panTarget - pixels * gain;
+  panTarget = clamp(raw, -CFG.viewYRange, CFG.viewYRange);
+  const overrun = Math.max(0, (-CFG.viewYRange - raw) / gain);
+  if (reducedMotion()) {
+    viewY = panTarget;
+    panTarget = null;
+  }
+  return overrun;
+}
+function stepPan(now) {
+  if (panTarget === null) return;
+  if (entranceAt !== null && now-entranceAt < 435) { panTime=now; return; }
+  const elapsed = Math.max(0, now - panTime);
+  panTime = now;
+  viewY += (panTarget - viewY) * (1 - Math.exp(-elapsed / 42));
+  if (Math.abs(panTarget - viewY) < .001 || reducedMotion()) {
+    viewY = panTarget;
+    panTarget = null;
+  }
+}
 let stickers = [];
 let dragging = null, dragMoved = false, downPos = { x: 0, y: 0 };
 // Exactly one sticker owns the foreground slot. Keeping several previously
 // focused stickers at the same huge renderOrder made their ordering depend on
 // Three.js' transparent-object sort and caused angle-dependent popping.
 let foregroundSticker = null;
-let isPaused = false;
-// Desktop hover intent: wait briefly before centring a sticker so casually
-// crossing the pole does not make the camera chase every item.
-const HOVER_FOCUS_DELAY = 220;
+let isPaused = false, renderFrame = null;
 const CLICK_SLOP_PX = 10;
-let hoverFocusTimer = null;
-let hoverFocusTarget = null;
-let focusedSticker = null;
-let focusedPointer = null;
-// One-shot hint: until the visitor has clicked any sticker, periodically
-// wiggle a random visible one to suggest they're interactive. The flag is
-// persisted so the hint never replays for returning visitors.
-const HINT_KEY = 'sk_hint_done_v1';
-let hintTimer = null, hintActive = null, hintStart = 0;
-const DRAG_LIFT = 0.22;    // detached height after a deliberate peel
-const REST_LIFT = 0.025;   // depth-safe resting gap above the pole surface
-const FOCUS_LIFT = REST_LIFT + 0.11;
-let container, modalApi, tagEl, peeledStickerForDetail = null;
-let stickerForge = null, stickerForgeHost = null, stickerForgeTarget = null;
-let stickerForgeFallOffset = null;
-let stickerForgeHoverScale = 1;
-let stickerForgeEntry = null, stickerForgeTimeline = null, stickerForgeGeneration = 0;
-let stickerForgeScaleTween = null;
-let stickerForgeModulePromise = null;
-let stickerForgeDisplay = null;
-let stickerForgeEntranceDuration = 720;
-let stickerForgeBounds = null;
-let stickerForgeFallRoom = false;
-let loaderStickerForge = null;
-let loaderStickerForgeTimeline = null;
-let loaderStickerForgePromise = null;
-const stickerForgeImageCache = new Map();
+// Small depth bias only. The printed side follows the full cylinder arc.
+const REST_LIFT = 0.004;
+let container, modalApi, peeledStickerForDetail = null;
+let peelTween = null;
 let peelDetailOpenTimer = null;
 
 /* ---------- loading manager + reveal (intro animation) state ---------- */
@@ -147,154 +228,74 @@ let onProgressCb = null, onReadyCb = null;
 let mgrBusy = false, stickersAdded = false, stickerDataReady = false, revealed = false;
 // The canvas is intentionally inert through resource loading and the intro
 // reveal. On a first visit, early pointer events can otherwise combine an
-// unfinished camera orbit with hover focus and a click-to-peel gesture.
+// unfinished camera orbit with a click-to-peel gesture.
 let interactionsReady = false;
-let _revealPose = null;
 const loadMgr = new THREE.LoadingManager();
 loadMgr.onStart = () => { mgrBusy = true; };
 loadMgr.onLoad  = () => { mgrBusy = false; maybeReveal(); };
 loadMgr.onProgress = (url, loaded, total) => { if (onProgressCb) onProgressCb(loaded, total); };
 const texLoader = new THREE.TextureLoader(loadMgr);
 
-/* ---------- pole: real PBR-ish material with a fixed light ---------- */
-const POLE_TEX = 'assets/texture/gravel_embedded_concrete_2k.blend/textures/gravel_embedded_concrete_diff_2k.jpg';
-const POLE_NOR = 'assets/texture/gravel_embedded_concrete_2k.blend/textures/gravel_embedded_concrete_nor_2k.jpg';
-const POLE_ROUGH = 'assets/texture/gravel_embedded_concrete_2k.blend/textures/gravel_embedded_concrete_rough_2k.jpg';
-const POLE_LIGHT = 'assets/texture/dappled_light.jpg';
-
-const poleMat = new THREE.MeshStandardMaterial({
-  color: 0xb8b3ad,
-  map: null,
-  normalMap: null,
-  normalScale: new THREE.Vector2(1.2, 1.2), // slightly stronger bumpiness for realistic gravel texture
-  roughnessMap: null,
-  roughness: 0.95,
-  metalness: 0.0,
-});
-
-// Custom Gobo project map parameters stored in userData
-poleMat.userData.goboRepeat = { value: new THREE.Vector2(1.0, 1.0) }; // smaller sunlight spots wrapping seamlessly (integer horizontally)
-poleMat.userData.goboOffset = { value: new THREE.Vector2(0, 0) };
-poleMat.userData.goboTime = { value: 0 };
-poleMat.userData.goboMap = { value: null };
-poleMat.userData.goboIntensity = { value: 1.7 }; // Keep the forest light balanced without an intro tween.
-
-poleMat.onBeforeCompile = (shader) => {
-  shader.uniforms.goboRepeat = poleMat.userData.goboRepeat;
-  shader.uniforms.goboOffset = poleMat.userData.goboOffset;
-  shader.uniforms.goboTime = poleMat.userData.goboTime;
-  shader.uniforms.goboMap = poleMat.userData.goboMap;
-  shader.uniforms.goboIntensity = poleMat.userData.goboIntensity;
-  
-  // Inject custom varying into vertex shader
-  shader.vertexShader = `
-    varying vec3 vCustomWorldPosition;
-  ` + shader.vertexShader;
-  
-  // Assign custom varying in vertex shader (explicitly calculate worldPosition to bypass Three.js defines)
-  shader.vertexShader = shader.vertexShader.replace(
-    '#include <worldpos_vertex>',
-    `#include <worldpos_vertex>
-    vCustomWorldPosition = (modelMatrix * vec4(transformed, 1.0)).xyz;`
-  );
-  
-  // Inject custom uniforms and varying into fragment shader
-  shader.fragmentShader = `
-    uniform vec2 goboRepeat;
-    uniform vec2 goboOffset;
-    uniform float goboTime;
-    uniform sampler2D goboMap;
-    uniform float goboIntensity;
-    varying vec3 vCustomWorldPosition;
-  ` + shader.fragmentShader;
-  
-  // Inject custom projected lightMap multiplication at the end with directional masking
-  shader.fragmentShader = shader.fragmentShader.replace(
-    '#include <opaque_fragment>',
-    `#include <opaque_fragment>
-    // Project lightMap onto the cylinder seamlessly
-    float theta = atan(vCustomWorldPosition.x, vCustomWorldPosition.z);
-    float u_cyl = theta / (2.0 * 3.14159265) + 0.5;
-    float v_cyl = (vCustomWorldPosition.y / 44.0) + 0.5;
-    vec2 goboUv = vec2(u_cyl, v_cyl) * goboRepeat + goboOffset;
-    vec4 goboVal = texture2D(goboMap, goboUv); // sample from custom goboMap uniform
-    
-    vec3 goboN = normalize(vec3(vCustomWorldPosition.x, 0.0, vCustomWorldPosition.z));
-    vec3 goboL = vec3(0.0, 0.0, 1.0); // straight front: front half lit, back half shadow
-    float NdotL = dot(goboN, goboL);
-    // Front half: full gobo. Smooth fade over a very wide band. Back: zero.
-    float goboMask = smoothstep(-0.4, 0.8, NdotL);
-
-    float currentIntensity = goboIntensity;
-    vec3 sunColor = vec3(1.0, 0.88, 0.70);
-    float goboLight = smoothstep(0.20, 0.85, goboVal.r);
-
-    // Only add gobo spots on the front face - Three.js PBR handles all shadow/lighting naturally
-    gl_FragColor.rgb += (currentIntensity - 1.0) * goboLight * (1.0 - gl_FragColor.rgb) * sunColor * goboMask;
-    `
-  );
+const spot = {
+  spotCenter:{value:new THREE.Vector3(0,0,CFG.poleRadius)},
+  spotDirection:{value:new THREE.Vector3(-.26,.46,.85).normalize()},
+  spotRadius:{value:2.22},
+  spotStrength:{value:0},
 };
-
-function configurePoleMap(tex) {
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 8;
-  tex.repeat.set(7, 11);
-  // Disable mipmaps on all pole textures - prevents UV seam artifacts at geometry UV boundary
-  tex.generateMipmaps = false;
-  tex.minFilter = THREE.LinearFilter;
+const poleMat = createMetalMaterial(texLoader, spot, CLAMP_Y);
+const lightTarget = new THREE.Vector3();
+let lightTime = 0;
+function updateLight(now) {
+  const s = featuredSticker;
+  const still = reducedMotion();
+  const dt = Math.max(0, Math.min(64, now-lightTime));
+  lightTime = now;
+  const power = spot.spotStrength;
+  const angle = cameraAngle + narrowYaw + entranceYaw;
+  const facing = s && Math.abs(shortestAngleDelta(s.theta,angle)) < 1.15;
+  const show = s && facing && s.appear>=1 && interactionsReady && !(dragging && dragMoved);
+  const follow = still || power.value < .02 ? 1 : 1-Math.exp(-dt/66);
+  const yaw = angle-.31;
+  spot.spotDirection.value.set(.868*Math.sin(yaw),.497,.868*Math.cos(yaw)).normalize();
+  // Keep the light on the metal as the paper falls out of frame.
+  if (show && !peeledStickerForDetail) {
+    const position = s.mesh.geometry.attributes.position;
+    lightTarget.fromBufferAttribute(position,(position.count-1)/2);
+    spot.spotCenter.value.lerp(lightTarget,follow);
+    // The raised sheet is scaled to 1.07. Give it a 20% margin on each side.
+    const size = Math.max(s.S,s.S/s.aspect)*1.07*.70;
+    spot.spotRadius.value += (size-spot.spotRadius.value)*follow;
+  }
+  const goal = show ? 1 : 0;
+  power.value += (goal-power.value)*(still ? 1 : 1-Math.exp(-dt/108));
+  if (Math.abs(goal-power.value)<.001) power.value=goal;
 }
 
-// Load Diffuse Map
-texLoader.load(POLE_TEX, (loaded) => {
-  loaded.colorSpace = THREE.SRGBColorSpace;
-  configurePoleMap(loaded);
-  poleMat.map = loaded;
-  poleMat.color.set(0xffffff);
-  poleMat.needsUpdate = true;
-  renderOnce();
-}, undefined, (err) => console.error('[room3d] diffuse failed:', err));
-
-// Load Normal Map (Generated from diffuse for micro-bump 3D depth)
-texLoader.load(POLE_NOR, (loaded) => {
-  configurePoleMap(loaded);
-  poleMat.normalMap = loaded;
-  poleMat.needsUpdate = true;
-  renderOnce();
-}, undefined, (err) => console.error('[room3d] normal failed:', err));
-
-// Load Roughness Map
-texLoader.load(POLE_ROUGH, (loaded) => {
-  configurePoleMap(loaded);
-  poleMat.roughnessMap = loaded;
-  poleMat.needsUpdate = true;
-  renderOnce();
-}, undefined, (err) => console.error('[room3d] roughness failed:', err));
-
-// Load Dappled Light Map (Forest leaf shadows and sunlight spots)
-texLoader.load(POLE_LIGHT, (loaded) => {
-  loaded.wrapS = THREE.RepeatWrapping;
-  loaded.wrapT = THREE.RepeatWrapping;
-  loaded.generateMipmaps = false; // disable mipmaps to completely eliminate the WebGL mipmap derivative seam at the wrapping boundary!
-  loaded.minFilter = THREE.LinearFilter;
-  
-  // Assign to custom goboMap uniform instead of native lightMap property
-  // This prevents Three.js from defining USE_LIGHTMAP and automatically blending the texture into ambient lighting
-  poleMat.userData.goboMap.value = loaded;
-  poleLightMap = loaded;
-  
-  // Assign to any stickers that have already loaded
-  stickers.forEach(s => {
-    if (s.mesh.material.uniforms && s.mesh.material.uniforms.lightMap) {
-      s.mesh.material.uniforms.lightMap.value = loaded;
-    }
-  });
-
-  poleMat.needsUpdate = true;
-  renderOnce();
-}, undefined, (err) => console.error('[room3d] gobo failed:', err));
-
-/* ---------- sticker shader: white-key + dilated white die-cut border ---------- */
+// Share the rendered spotlight with the layer outside the tube. Use the
+// camera's off-axis frustum, never the translated DOM rectangle or device
+// pixel ratio. Skip style writes completely when the picture is at rest.
+const lightView = new THREE.Vector3();
+const beam = { x:NaN, y:NaN, size:NaN, power:NaN };
+function syncBeam() {
+  const style = container.style;
+  if (!style?.setProperty) return;
+  const power = Math.round(spot.spotStrength.value*1000)/1000;
+  if (power !== beam.power) {
+    beam.power = power;
+    style.setProperty('--beam-power', String(power));
+  }
+  if (!power) return;
+  const { width, height } = camera.view;
+  lightView.copy(spot.spotCenter.value).applyMatrix4(camera.matrixWorldInverse);
+  const diameter = spot.spotRadius.value * height * camera.projectionMatrix.elements[5] / -lightView.z;
+  lightView.applyMatrix4(camera.projectionMatrix);
+  const x = Math.round((1 + lightView.x) * width * 2) / 4;
+  const y = Math.round((1 - lightView.y) * height * 2) / 4;
+  const size = Math.round(diameter*4)/4;
+  if (x !== beam.x) { beam.x=x; style.setProperty('--beam-x', x+'px'); }
+  if (y !== beam.y) { beam.y=y; style.setProperty('--beam-y', y+'px'); }
+  if (size !== beam.size) { beam.size=size; style.setProperty('--beam-size', size+'px'); }
+}
 const stickerVert = `
   varying vec2 vUv;
   varying vec3 vWorldPos;
@@ -306,153 +307,99 @@ const stickerVert = `
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `;
-// Sticker shader.
-//   - PNG content output as-is (no tint, no gamma, no fill).
-//   - Outline thickness is in SCREEN PIXELS (via dFdx/dFdy), independent of
-//     texture resolution. ~3px target.
-//   - Outline color biased lighter on top so it reads as a faint highlight
-//     from above (the "reflection" hint requested).
+// Vinyl and zinc share a continuous reflection across the cylinder. The
+// paper mask and sweep are in local UV space so they travel with the sheet.
 const stickerFrag = `
   precision highp float;
+  ${spotGLSL}
   uniform sampler2D map;
-  uniform sampler2D lightMap;
-  uniform vec2 lightMapRepeat;
-  uniform vec2 lightMapOffset;
-  uniform float lightMapIntensity;
   uniform float time;
   uniform float appear;
-  uniform float reflectStrength;
+  uniform float focus;
   uniform float stickerOpacity;
+  uniform float sweepStart;
+  uniform float sweepX;
+  uniform float peeling;
   varying vec2 vUv;
   varying vec3 vWorldPos;
   varying vec3 vWorldNormal;
-  void main(){
-    // 入场 pop：UV 从贴纸中心向外展开，配合 alpha 淡入
-    float sc = mix(0.55, 1.0, min(appear, 1.0));
-    vec2 uv = (vUv - 0.5) / sc + 0.5;
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) discard;
+
+  float band(float v) { return exp(-v*v); }
+  void main() {
+    if (appear <= 0.) discard;
+    // Pop out from the centre. The same die-cut mask is used throughout.
+    float k = appear - 1.;
+    float size = 1. + 2.45*k*k*k + 1.55*k*k;
+    vec2 uv = (vUv-.5)/size+.5;
+    if (min(uv.x,uv.y)<0. || max(uv.x,uv.y)>1.) discard;
     vec4 c = texture2D(map, uv);
-    if (c.a < 0.005) discard;
-
-    // Cylindrical projection for seamless lightMap alignment with the pole
-    float theta = atan(vWorldPos.x, vWorldPos.z);
-    float u_cyl = theta / (2.0 * 3.14159265) + 0.5;
-    float v_cyl = (vWorldPos.y / 44.0) + 0.5;
-
-    vec2 lightUv = vec2(u_cyl, v_cyl) * lightMapRepeat + lightMapOffset;
-    vec4 lightVal = texture2D(lightMap, lightUv);
-
-    vec3 sN = normalize(vec3(vWorldPos.x, 0.0, vWorldPos.z));
-    vec3 sL = vec3(0.0, 0.0, 1.0); // same front direction as pole
-    float sNdotL = dot(sN, sL);
-    // Smooth fade matching the pole
-    float goboMask = smoothstep(-0.4, 0.8, sNdotL);
-
-    vec3 sunColor = vec3(1.0, 0.88, 0.70);
-    float lightIntensity = smoothstep(0.20, 0.85, lightVal.r);
-    float currentIntensity = lightMapIntensity;
-
-    // Only add gobo spots on front face - nothing else changed
-    c.rgb += (currentIntensity - 1.0) * lightIntensity * (1.0 - c.rgb) * sunColor * goboMask;
-
-    c.a *= smoothstep(0.0, 0.35, appear) * stickerOpacity;
-    // Satin laminate reflection: a broad view-dependent band plus a small
-    // directional highlight. The artwork remains legible instead of being
-    // uniformly washed out, and the sheen travels as the camera/pole moves.
+    if (c.a < .008 || appear <= 0.) discard;
+    vec2 n = normalize(vWorldPos.xz);
+    vec2 eye = normalize(cameraPosition.xz);
+    float lateral = n.x * eye.y - n.y * eye.x;
+    float x = clamp(.5 + .5 * lateral * sqrt(.91) / (1. - .3 * dot(n,eye)), 0., 1.);
+    vec3 N = normalize(vWorldNormal);
+    vec3 V = normalize(cameraPosition - vWorldPos);
+    float bend = 1. - max(0.,dot(N.xz,n));
+    float contact = 1. - smoothstep(.0,.58,peeling);
+    c.a *= smoothstep(0.,.34,appear) * stickerOpacity;
+    if (c.a < .008) discard;
     if (gl_FrontFacing) {
-      vec3 N = normalize(vWorldNormal);
-      vec3 V = normalize(cameraPosition - vWorldPos);
-      vec3 L = normalize(vec3(-0.35, 0.72, 0.60));
-      vec3 H = normalize(V + L);
-      float specular = pow(max(dot(N, H), 0.0), 28.0);
-      float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-      float viewShift = dot(V, normalize(vec3(0.74, 0.06, 0.67))) * 0.30;
-      float idleShift = time * 0.035;
-      float bandPos = fract(uv.x * 0.74 + uv.y * 0.26 + viewShift + idleShift);
-      float filmBand = exp(-pow((bandPos - 0.5) / 0.115, 2.0));
-      float fineGlint = exp(-pow((bandPos - 0.52) / 0.035, 2.0));
-      float sheen = clamp(specular * 0.90 + filmBand * 0.58 + fineGlint * 0.18 + fresnel * 0.22, 0.0, 0.92);
-      vec3 filmColor = mix(vec3(1.0, 0.975, 0.93), vec3(0.86, 0.94, 1.0), 0.42 + 0.18 * sin(time * 0.35));
-      c.rgb = mix(c.rgb, filmColor, sheen * reflectStrength);
+      vec3 vinyl = c.rgb * (1. - .215*smoothstep(.45,.92,x) - .04*(1.-smoothstep(.0,.24,x)));
+      vinyl += ((1. - c.rgb)*.205 + .024) * band((x-.387)/.07);
+      vinyl += .035*band((x-.97)/.024);
+      vec3 freeSheet = c.rgb * (.72+.28*abs(dot(N,V))) + .075*bend;
+      c.rgb = mix(freeSheet, vinyl, contact*(1.-bend)*(1.-focus));
+      float projected = spotAt(vWorldPos,N);
+      vec3 background = c.rgb * (.50 + .28*projected);
+      // Lift midtones more than white ink to preserve the printed palette.
+      vec3 paper = c.rgb * (.88 + .12*projected);
+      paper += lampTint * projected * (.37*c.rgb + .012) * (1.-c.rgb);
+      c.rgb = mix(.96*c.rgb,mix(background,paper,focus),spotStrength);
+      float sweep = (time - sweepStart) / ${SWEEP_SECONDS.toFixed(3)};
+      if (sweep >= 0.0 && sweep < 1.0) {
+        float coord = mix(1.0 - uv.y, uv.x, sweepX);
+        float offset = coord - mix(-0.3, 1.3, sweep);
+        float core = 1.0 - smoothstep(0.0, 0.04, abs(offset));
+        float halo = 1.0 - smoothstep(0.04, 0.30, abs(offset));
+        vec3 tint = 0.58 + 0.42 * cos(6.2831853 *
+          (offset * 3.6 + sweep * 1.7 + vec3(0.0, 0.33, 0.67)));
+        vec3 base = pow(max(c.rgb, vec3(0.0)), vec3(2.2));
+        vec3 lit = mix(base, tint, halo * 0.29) + tint * (core * 0.37 + halo * 0.10);
+        c.rgb = pow(lit, vec3(1.0 / 2.2));
+      }
     }
     // Curled triangles reveal a warm, subtly fibrous paper back.
     if (!gl_FrontFacing) {
-      float fibre = 0.018 * sin(vUv.x * 210.0 + vUv.y * 97.0);
-      c.rgb = vec3(0.91 + fibre, 0.895 + fibre, 0.86 + fibre);
+      float fibre = .007*sin(dot(vUv,vec2(493.,219.)));
+      float curlLight = .76 + .24*abs(dot(N,V));
+      c.rgb = vec3(.97,.955,.92) * curlLight + fibre;
     }
     gl_FragColor = c;
   }
 `;
-
-const shadowFrag = `
-  precision highp float;
-  uniform sampler2D map;
-  uniform float strength;
-  uniform float blurPx;
-  uniform float appear;
-  varying vec2 vUv;
-
-  float rand(vec2 co){
-    return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453);
-  }
-
-  void main(){
-    float sum = 0.0;
-    float wTot = 0.0;
-    
-    // Discrete steps can cause banding lines if aligned.
-    // Jittering the step size and angle per-pixel completely dissolves these lines.
-    vec2 stepSize = vec2(0.0020 * blurPx);
-    
-    float noise = rand(gl_FragCoord.xy);
-    float angle = noise * 6.2831853;
-    float s = sin(angle);
-    float c = cos(angle);
-    mat2 rot = mat2(c, -s, s, c);
-
-    for(int x=-3; x<=3; x++){
-      for(int y=-3; y<=3; y++){
-        float r = sqrt(float(x*x + y*y));
-        if (r > 3.2) continue; // keep the kernel circular
-        
-        float w = exp(-r * r * 0.40);
-        vec2 off = rot * (vec2(float(x), float(y)) * stepSize);
-        vec2 uv = vUv + off;
-        
-        float a = (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) ? 0.0 : texture2D(map, uv).a;
-        sum  += a * w;
-        wTot += w;
-      }
-    }
-    float a = sum / wTot;
-    if (a < 0.01) discard;
-    gl_FragColor = vec4(0.0, 0.0, 0.0, strength * a * smoothstep(0.0, 0.5, appear));
-  }
-`;
-
 let webglRecoveryTimer = null;
 /* ============ INIT ============ */
 export function initRoom(opts) {
   container = opts.container;
+  feather = container.querySelector('.pole-feather');
+  featherProgress = 0;
   modalApi  = opts.modalApi;
+  onFeature = opts.onFeature || null;
   onProgressCb = opts.onProgress || null;
   onReadyCb    = opts.onReady    || null;
-  tagEl     = document.getElementById('sticker-tag');
   scene = new THREE.Scene();
-
-  // High-contrast directional and ambient light rig (lower ambient, stronger key)
-  scene.add(new THREE.AmbientLight(0xe8ece8, 0.15));
-  const key = new THREE.DirectionalLight(0xfff8eb, 1.25);
-  key.position.set(6, 10, 8);   // top-front-right of the pole
-  scene.add(key);
+  // The board provides black. Transparent pixels reveal the project copy.
 
   const w = container.clientWidth, h = container.clientHeight;
-  camera = new THREE.PerspectiveCamera(36, w / h, 0.1, 200);
+  // The pole lies 9.8–18.2 units away. Spending the depth buffer on
+  // that range avoids pinholes between the thin vinyl and the metal.
+  camera = new THREE.PerspectiveCamera(36, w / h, 2, 48);
+  framePole(w, h);
   baseCam();
 
-  renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, ROOM_PIXEL_RATIO_CAP));
-  renderer.setSize(w, h);
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  sizeRoomBuffer(w, h);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.domElement.style.touchAction = 'none'; // let pointer drags work on touch
   container.appendChild(renderer.domElement);
@@ -473,10 +420,7 @@ export function initRoom(opts) {
     console.info('[room3d] WebGL context restored.');
   }, false);
 
-  setupEnvironment();
-
   buildPole();
-  // (per-sticker shadows are created in addStickers)
 
   raycaster = new THREE.Raycaster();
   pointer = new THREE.Vector2();
@@ -489,65 +433,59 @@ export function initRoom(opts) {
   animate();
 }
 
-function setupEnvironment() {
-  const pmremGenerator = new THREE.PMREMGenerator(renderer);
-  pmremGenerator.compileEquirectangularShader();
 
-  // Blur the background slightly to create a premium depth-of-field bokeh effect
-  scene.backgroundBlurriness = 0.08;
-
-  texLoader.load('assets/texture/forest_pan.jpg', (texture) => {
-    texture.mapping = THREE.EquirectangularReflectionMapping;
-    texture.colorSpace = THREE.SRGBColorSpace;
-
-    scene.background = texture;
-
-    const envMap = pmremGenerator.fromEquirectangular(texture).texture;
-    scene.environment = envMap;
-
-    pmremGenerator.dispose();
-    renderOnce();
-  }, undefined, (err) => console.error('[room3d] panorama load failed:', err));
+let atLowerEdge = false;
+let feather, featherProgress = 0;
+// The last 15% of camera travel controls the feather directly. There is no
+// timer or end event: resting mid-gesture freezes it, reversing retraces it.
+function updateFeather(remaining) {
+  if (!feather) return;
+  const t = clamp(1 - remaining / (2 * CFG.viewYRange * .15), 0, 1);
+  const next = t * t * (3 - 2 * t);
+  if (next === featherProgress) return;
+  if (!next || !featherProgress) feather.hidden = next === 0;
+  feather.style.setProperty('--edge-progress', String(next));
+  featherProgress = next;
+}
+// Match the artwork scale of the reference print. Keep its width responsive while limiting the empty metal before/after the stack.
+// The camera always moves linearly, including between two project captions.
+function framePole(w, h) {
+  narrowYaw = clamp((650 - w) * .32 / 248, 0, .38);
+  const bounds = container.getBoundingClientRect();
+  const frame = container.querySelector('.pole-frame').getBoundingClientRect();
+  const cx = (frame.left - bounds.left + frame.width / 2) * w / bounds.width;
+  const focal = frame.height * h / bounds.height * 2745 / 5760;
+  const pxPerUnit = focal / (CFG.camZDefault - CFG.poleRadius);
+  cameraTravel = 1 - Math.min(.44, h*.36 / (2*CFG.viewYRange*pxPerUnit));
+  rightSlope = (w*.975 - cx)/focal;
+  framing++;
+  cameraTravel = Math.max(cameraTravel, (CLAMP_Y + .49 - .476*h/pxPerUnit) / CFG.viewYRange);
+  camera.fov = 2 * Math.atan(h / (2*focal)) * 180 / Math.PI;
+  camera.setViewOffset(w, h, w / 2 - cx, 0, w, h);
 }
 
 function baseCam() {
-  // Narrow-screen padding: pull the camera back so the pole never touches
-  // the viewport edge (~CFG.sidePadPx of padding both sides).
-  const w = Math.max(1, container.clientWidth);
-  const aspect = camera.aspect;
-  const halfTan = Math.tan((camera.fov * Math.PI / 180) / 2);
-  const padFrac = CFG.sidePadPx / w;
-  const minZ = CFG.poleRadius / ((1 - 2 * padFrac) * halfTan * aspect);
-  const dist = Math.max(CFG.camZDefault, minZ);
-  // How far up/down we can pan before the pole top/bottom enters the frame.
-  const halfH = dist * halfTan;
-  const safe = Math.max(0, CFG.poleHeight / 2 - halfH - 0.5);
-  viewY = clamp(viewY, -safe, safe);
-  // Orbit the camera around the Y axis. The pole + all stickers stay still
-  // in world space; only the camera moves. Looking at the cylinder centre
-  // at the same height puts that point dead-centre on screen.
-  camera.position.set(
-    Math.sin(cameraAngle) * dist,
-    viewY,
-    Math.cos(cameraAngle) * dist
-  );
-  camera.lookAt(0, viewY, 0);
-}
+  const dist = CFG.camZDefault;
+  viewY = clamp(viewY, -CFG.viewYRange, CFG.viewYRange);
 
-// Largest |viewY| that keeps the pole top/bottom out of frame, given the
-// current viewport. On wide desktops this is generous (~5); on narrow phones
-// the camera gets pulled back, the visible world half-height grows, and this
-// shrinks (often 1–3). Callers use it to decide whether to snap the camera
-// vertically onto a sticker.
-function safeViewYRange() {
-  const w = Math.max(1, container.clientWidth);
-  const aspect = camera.aspect;
-  const halfTan = Math.tan((camera.fov * Math.PI / 180) / 2);
-  const padFrac = CFG.sidePadPx / w;
-  const minZ = CFG.poleRadius / ((1 - 2 * padFrac) * halfTan * aspect);
-  const dist = Math.max(CFG.camZDefault, minZ);
-  const halfH = dist * halfTan;
-  return Math.max(0, CFG.poleHeight / 2 - halfH - 0.5);
+  // The edge belongs to the pole, independent of where stickers were placed.
+  const remaining = viewY + CFG.viewYRange;
+  updateFeather(remaining);
+  // Only the cue and the next gesture depend on the physical stop.
+  const bottom = remaining <= (atLowerEdge ? .065 : .002);
+  if (bottom !== atLowerEdge) {
+    atLowerEdge = bottom;
+    window.dispatchEvent(new CustomEvent('room:bottom', { detail: bottom }));
+  }
+  // Orbit around the pole's axis without moving its projected silhouette.
+  const angle = cameraAngle + narrowYaw + entranceYaw;
+  const height = viewY * cameraTravel;
+  camera.position.set(
+    Math.sin(angle) * dist,
+    height,
+    Math.cos(angle) * dist
+  );
+  camera.lookAt(0, height, 0);
 }
 
 /* ============ POLE ============ */
@@ -558,15 +496,16 @@ function buildPole() {
 
   const g = new THREE.CylinderGeometry(
     CFG.poleRadius, CFG.poleRadius,
-    CFG.poleHeight, CFG.poleSegments, 1, true
+    CFG.poleHeight, CFG.poleSegments, 38, true
   );
-  g.setAttribute('uv2', new THREE.BufferAttribute(g.attributes.uv.array, 2));
   pole = new THREE.Mesh(g, poleMat);
   pole.name = 'pole';
-  // Rotate 180° so Three.js UV seam (default: front, z=+r) moves to the back (z=−r),
-  // co-located with the atan gobo seam — front face is completely clean.
+  // The texture seam stays at the back of the post.
   pole.rotation.y = Math.PI;
   world.add(pole);
+  // Both steel bands, the bolts and the enamel plates share the pole's
+  // coordinate system, so orbit, occlusion and foreshortening stay in sync.
+  createPoleClamps(world, CFG.poleRadius, CLAMP_Y, spot.spotStrength);
 }
 
 /**
@@ -604,15 +543,9 @@ const STICKER_GRID_INDEX = (() => {
 // Three.js expects a BufferAttribute (or a plain JS array) here, not a bare
 // typed array. Keep the immutable index buffer wrapped and share it safely.
 const STICKER_GRID_INDEX_ATTRIBUTE = new THREE.BufferAttribute(STICKER_GRID_INDEX, 1);
-function buildStickerGeometry(thetaC, yC, S, lift, aspect, marginIn, _peelEntry, targetGeometry) {
+function buildStickerGeometry(thetaC, yC, S, lift = REST_LIFT, aspect = 1, targetGeometry) {
   const N = STICKER_GRID;
-  const ar = (typeof aspect === 'number' && aspect > 0) ? aspect : 1;
-  // Geometry is grown by `m` on each side; UVs are remapped so the texture's
-  // [0,1] maps to the inner region. The margin area (UV outside [0,1]) is
-  // where the outline + soft shadow can spill past the texture extent.
-  const m  = (typeof marginIn === 'number') ? marginIn : 0.08;
-  const sw = S       * (1 + 2 * m);
-  const sh = (S / ar) * (1 + 2 * m);
+  const sw = S, sh = S / aspect;
   const pos = targetGeometry?.attributes.position.array || new Float32Array((N+1)*(N+1)*3);
   const uvs = targetGeometry?.attributes.uv.array || new Float32Array((N+1)*(N+1)*2);
   let p = 0, q = 0;
@@ -625,9 +558,8 @@ function buildStickerGeometry(thetaC, yC, S, lift, aspect, marginIn, _peelEntry,
       const y = yC + localY;
       getPoleSurface(theta, y, _surf, lift);
       pos[p++] = _surf.pos.x; pos[p++] = _surf.pos.y; pos[p++] = _surf.pos.z;
-      const u = fx       * (1 + 2 * m) - m;
-      const v = (1 - fy) * (1 + 2 * m) - m;
-      uvs[q++] = u; uvs[q++] = v;
+      uvs[q++] = fx;
+      uvs[q++] = 1 - fy;
     }
   }
   const g = targetGeometry || new THREE.BufferGeometry();
@@ -643,40 +575,38 @@ function buildStickerGeometry(thetaC, yC, S, lift, aspect, marginIn, _peelEntry,
   return g;
 }
 
-function drawRoundedRect(ctx, x, y, width, height, radius) {
-  ctx.beginPath();
-  ctx.moveTo(x + radius, y);
-  ctx.lineTo(x + width - radius, y);
-  ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
-  ctx.lineTo(x + width, y + height - radius);
-  ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
-  ctx.lineTo(x + radius, y + height);
-  ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
-  ctx.lineTo(x, y + radius);
-  ctx.quadraticCurveTo(x, y, x + radius, y);
-  ctx.closePath();
+// Keep the source alpha untouched. A transparent 2px gutter protects the
+// texture sampler from smearing edge pixels and never paints a contour.
+function cutVinyl(img) {
+  const scale = Math.min(1,1240/Math.max(img.width,img.height));
+  const w = Math.max(1,Math.round(img.width*scale)), h = Math.max(1,Math.round(img.height*scale));
+  const pad = 2;
+  const canvas = document.createElement('canvas');
+  canvas.width = w+2*pad; canvas.height = h+2*pad;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img, pad, pad, w, h);
+  // Small monochrome copy for alpha hit tests and finding the actual edge
+  // when the artwork has transparent space around it.
+  const hit = document.createElement('canvas');
+  const f = Math.min(1,256 / Math.max(canvas.width, canvas.height));
+  hit.width = Math.round(canvas.width*f);
+  hit.height = Math.round(canvas.height*f);
+  const hc = hit.getContext('2d', {willReadFrequently:true});
+  hc.drawImage(canvas, 0, 0, hit.width, hit.height);
+  return { canvas, hit: hc, widthScale: canvas.width / Math.max(w,h) };
 }
-
-/* ============ STICKERS ============ */
-
 export function addStickers(list) {
   if (!Array.isArray(list) || !list.length) {
     console.error('[room3d] STICKERS_DATA missing/empty:', list);
     return;
   }
-  const firstStickerBatch = !stickersAdded;
-  const isPhone = (container.clientWidth || window.innerWidth) < 720;
-  // Keep the two families visually close without letting extreme image ratios
-  // create oversized banners. The value is the target maximum world dimension.
-  // Scale from the current visual baseline: projects are enlarged to 1.2x,
-  // while illustration stickers are reduced to 0.7x.  These are maximum
-  // world dimensions (not raw quad widths), so portrait and landscape PNGs
-  // remain optically balanced.
-  const projectMax = isPhone ? 4.44 : 3.66;
-  const illustrationMax = isPhone ? 2.1 : 1.75;
+  // Both layouts use the same artwork. The projection controls its screen size.
+  const projectMax = 3.66;
+  const illustrationMax = 1.75;
 
   list.forEach((d, i) => {
-    const S = projectMax;
+    // Match visible print area, independent of each file's clear margins.
+    const S = (d.kind === 'illustration-ip' ? illustrationMax : projectMax) * (d.poleScale ?? 1);
 
     const tex = texLoader.load(
       d.sticker,
@@ -684,79 +614,14 @@ export function addStickers(list) {
         const img = loaded.image;
         const entry = stickers.find(s => s.mesh === mesh);
         if (entry) {
-          // 1. Determine if the loaded image has transparency
-          const maxRayDim = 256;
-          const scale = Math.min(1, maxRayDim / Math.max(img.width, img.height));
-          const cw = Math.max(1, Math.round(img.width * scale));
-          const ch = Math.max(1, Math.round(img.height * scale));
-          
-          const checkCv = document.createElement('canvas');
-          checkCv.width = cw; checkCv.height = ch;
-          const checkCtx = checkCv.getContext('2d');
-          checkCtx.drawImage(img, 0, 0, cw, ch);
-          
-          const imgData = checkCtx.getImageData(0, 0, cw, ch).data;
-          let hasTransparency = false;
-          for (let idx = 3; idx < imgData.length; idx += 4) {
-            if (imgData[idx] < 250) {
-              hasTransparency = true;
-              break;
-            }
-          }
-          
-          // 2. Calculate border width B in texture pixels and padding P
-          // S is the size of the sticker quad. To unify the visual border width
-          // on screen, we scale B inversely with the larger 3D mesh dimension so it remains constant in world space.
-          const maxDim = Math.max(img.width, img.height);
-          const aspect = img.width / img.height;
-          const maxMeshDim = S * Math.max(1, 1 / aspect);
-          const W_world = 0.065; // unified border width in world units (adjust to change thickness)
-          const B = 0; // source artwork already carries its own edge treatment
-          const P = 0;
-          
-          // 3. Create the pre-processed canvas
-          const canvas = document.createElement('canvas');
-          canvas.width = img.width + 2 * B + 2 * P;
-          canvas.height = img.height + 2 * B + 2 * P;
-          const ctx = canvas.getContext('2d');
-          
-          const drawOffset = B + P;
-          
-          if (hasTransparency) {
-            // Keep the supplied PNG silhouette without generating a white contour.
-            ctx.drawImage(img, drawOffset, drawOffset);
-          } else {
-            // Rectangular rounded card (screenshots)
-            const r = (d.ipName === 'ciji') ? Math.round(maxDim * 0.08) : Math.round(maxDim * 0.05);
-            const w = img.width;
-            const h = img.height;
-            
-            ctx.drawImage(img, drawOffset, drawOffset);
-          }
-          
-          // 4. Update texture source to canvas
-          loaded.image = canvas;
+          const cut = cutVinyl(img);
+          loaded.image = cut.canvas;
           loaded.needsUpdate = true;
-          
-          // Update entry properties
-          entry.aspect = canvas.width / canvas.height;
-          const maxDimension = d && d.kind === 'illustration-ip'
-            ? illustrationMax
-            : projectMax;
-          entry.S = maxDimension * Math.min(1, entry.aspect);
-          
-          // 5. Store alpha context for raycasting
-          const rayCv = document.createElement('canvas');
-          rayCv.width = cw; rayCv.height = ch;
-          const rayCtx = rayCv.getContext('2d', { willReadFrequently: true });
-          rayCtx.drawImage(canvas, 0, 0, cw, ch);
-          entry._alphaCtx = rayCtx;
-          
+          entry.aspect = cut.canvas.width / cut.canvas.height;
+          entry.S = S * cut.widthScale;
+          entry.mesh.material.uniforms.sweepX.value = sweepXWeight(entry.aspect);
+          entry._alphaCtx = cut.hit;
           rebuild(entry);
-          if (entry.flat) {
-            entry.flat.geometry.dispose();
-            entry.flat.geometry = buildFlatGeometry(entry.S, entry.aspect, 0.08);
-          }
         }
         renderOnce();
       },
@@ -764,45 +629,27 @@ export function addStickers(list) {
       (err) => console.error('[room3d] texture failed:', d.sticker, err)
     );
     tex.colorSpace = THREE.NoColorSpace;
-    tex.generateMipmaps = false;
-    tex.minFilter = THREE.LinearFilter;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
-    tex.anisotropy = 16;
-
-    const cornerR = (d && d.ipName === 'ciji') ? 0.08 : 0.06;
+    tex.anisotropy = 4;
 
     const mat = new THREE.ShaderMaterial({
       uniforms: {
+        ...spot,
         map: { value: tex },
-        lightMap: { value: poleLightMap },
-        lightMapRepeat: { value: new THREE.Vector2(1.0, 1.0) },
-        lightMapOffset: { value: new THREE.Vector2(0, 0) },
-        lightMapIntensity: { value: 1.45 },
         time: stickerTimeUniform,
+        sweepStart: { value: -1 },
+        sweepX: { value: sweepXWeight(1) },
+        focus: { value: 0 },
         appear: { value: revealed ? 1 : 0 },
-        reflectStrength: { value: 0.72 },
+        peeling: { value: 0 },
         stickerOpacity: { value: 1.0 },
       },
       vertexShader: stickerVert, fragmentShader: stickerFrag,
       transparent: true, depthWrite: false, depthTest: true,
       side: THREE.DoubleSide
     });
-
-    const shMat = new THREE.ShaderMaterial({
-      uniforms: {
-        map:      { value: tex },
-        strength: { value: 0.22 },
-        blurPx:   { value: isPhone ? 8.0 : 15.0 },
-        appear:   { value: revealed ? 1 : 0 }
-      },
-      vertexShader: stickerVert, fragmentShader: shadowFrag,
-      transparent: true, depthWrite: false, depthTest: true,
-      side: THREE.DoubleSide,
-      extensions: { derivatives: true }
-    });
-    const shMesh = new THREE.Mesh(new THREE.BufferGeometry(), shMat);
-    shMesh.renderOrder = 1;
-    world.add(shMesh);
 
     const saved = loadPos(d.id);
     const layout = saved ? saved : defaultLayout(d, i);
@@ -811,32 +658,15 @@ export function addStickers(list) {
 
     const mesh = new THREE.Mesh(buildStickerGeometry(theta, y, S), mat);
     mesh.renderOrder = d && d.kind === 'illustration-ip' ? 2 + i : 40 + i;
+    // The long Creator wordmark crosses the screen of Shopping Buddy.
+    if (d.id === 'ikea-aigc') mesh.renderOrder += 1.5;
     world.add(mesh);
-    const flat = new THREE.Mesh(buildFlatGeometry(S, 1, 0.08), mat);
-    flat.visible = false;
-    flat.renderOrder = 1000;
-    world.add(flat);
-    stickers.push({ mesh, flat, shMesh, data: d, theta, y, S, lift: REST_LIFT, peel: 0, peelTension: 0, peelEdge: null, detached: false, aspect: 1, appear: revealed ? 1 : 0, baseRenderOrder: mesh.renderOrder });
+    stickers.push({ mesh, data: d, theta, y, S, lift: REST_LIFT,
+      aspect: 1, focus: 0, focusPhase: 0, appear: revealed ? 1 : 0, baseRenderOrder: mesh.renderOrder });
   });
-  // Aim the camera at whichever side of the pole has the most stickers, so
-  // the first paint never lands on an empty back. During the intro the camera
-  // starts slightly rotated away / lower and tweens to this pose on reveal.
-  const best = densestPose();
-  if (best) {
-    // Keep the existing camera-selection behavior; only sticker start
-    // coordinates are authored in defaultLayout below. Start visibly away
-    // from the final composition so the intro orbit has a real, smooth arc.
-    _revealPose = { angle: best.angle, y: best.y };
-    const safe = safeViewYRange();
-    cameraAngle = _revealPose.angle - 0.58;
-    viewY = clamp(_revealPose.y + 1.15, -safe, safe);
-  }
   renderOnce();
   stickersAdded = true;
   maybeReveal();
-  // Kick off the click-hint loop on first paint (unless the visitor has
-  // already tapped a sticker in a previous session).
-  if (firstStickerBatch) scheduleHint(2500);
 }
 
 // The homepage waits for both project data and the IP manifest to be
@@ -847,121 +677,7 @@ export function finishStickerRegistration() {
   maybeReveal();
 }
 
-/* ============ CLICK HINT ============ */
-// Picks a random sticker currently in the front 180° arc and rocks it
-// gently in place to suggest stickers are clickable. Cancels on any user
-// gesture; never replays once a sticker has been opened.
-function hintDone() {
-  try { return localStorage.getItem(HINT_KEY) === '1'; } catch (_) { return false; }
-}
-function scheduleHint(delayMs) {
-  if (hintDone()) return;
-  clearTimeout(hintTimer);
-  hintTimer = setTimeout(playHint, delayMs);
-}
-function stopHint() {
-  clearTimeout(hintTimer); hintTimer = null;
-  if (hintActive) {
-    // Snap the borrowed sticker back to its true theta + lift.
-    hintActive.theta = hintActive._hintTheta;
-    hintActive.lift  = REST_LIFT;
-    rebuild(hintActive);
-    hintActive = null;
-  }
-}
-function pickHintCandidate() {
-  const HALF = Math.PI / 2;
-  const front = stickers
-    .filter(s => s.mesh.visible)
-    .map(s => {
-      let d = s.theta - cameraAngle;
-      while (d >  Math.PI) d -= 2 * Math.PI;
-      while (d < -Math.PI) d += 2 * Math.PI;
-      return { s, d: Math.abs(d) };
-    })
-    .filter(x => x.d <= HALF)
-    .sort((a, b) => a.d - b.d);
-  if (!front.length) return null;
-  // Bias toward whichever sticker is closest to the camera's current forward
-  // direction — pick from the nearest two so it doesn't always wiggle the
-  // exact same one when the camera is stationary.
-  const pool = front.slice(0, Math.min(2, front.length));
-  return pool[Math.floor(Math.random() * pool.length)].s;
-}
-function playHint() {
-  if (hintDone() || rotating || dragging || !revealed) { scheduleHint(2000); return; }
-  const s = pickHintCandidate();
-  if (!s) { scheduleHint(2000); return; }
-  hintActive = s;
-  hintActive._hintTheta = s.theta;
-  hintStart = performance.now();
-  // The animation runs inside the main render loop via stepHint(); see
-  // animate(). We only kick off here and queue the next firing.
-  scheduleHint(2400);
-}
-function stepHint() {
-  if (!hintActive) return;
-  const DURATION = 1100;        // total wiggle length (ms)
-  const t = (performance.now() - hintStart) / DURATION;
-  if (t >= 1) {
-    // Restore and clear; next firing already scheduled in playHint().
-    hintActive.theta = hintActive._hintTheta;
-    hintActive.lift  = REST_LIFT;
-    rebuild(hintActive);
-    hintActive = null;
-    return;
-  }
-  // Decaying sine — ~2.5 oscillations, amplitude shrinks to zero.
-  const decay = Math.pow(1 - t, 1.2);
-  const swing = Math.sin(t * Math.PI * 2 * 2.5) * 0.06 * decay; // radians
-  hintActive.theta = hintActive._hintTheta + swing;
-  hintActive.lift  = REST_LIFT + 0.18 * decay; // small bob off the surface
-  rebuild(hintActive);
-}
-
-// Find the camera angle whose ±90° front-arc covers the most stickers, and
-// the average y of those stickers (so the camera also pans to their vertical
-// centre, not just their azimuth). Used for first-paint orientation and for
-// the double-tap "find stickers" gesture. Returns null when there are no
-// stickers yet.
-function densestPose() {
-  if (!stickers.length) return null;
-  const STEPS = 72, HALF = Math.PI / 2;
-  let bestAngle = 0, bestScore = -1, bestY = 0;
-  for (let k = 0; k < STEPS; k++) {
-    const a = (k / STEPS) * 2 * Math.PI - Math.PI;
-    let score = 0, ySum = 0;
-    for (const s of stickers) {
-      let d2 = s.theta - a;
-      while (d2 >  Math.PI) d2 -= 2 * Math.PI;
-      while (d2 < -Math.PI) d2 += 2 * Math.PI;
-      if (Math.abs(d2) <= HALF) {
-        const isIllustration = s.data && s.data.kind === 'illustration-ip';
-        const weight = isIllustration ? 0.35 : 1;
-        score += weight;
-        ySum += s.y * weight;
-      }
-    }
-    // When several angles expose the same number of projects, prefer the
-    // central pose. This keeps the opening shot centered instead of drifting
-    // toward an edge of the pole because the scan started at -PI.
-    if (score > bestScore || (Math.abs(score - bestScore) < 0.001 && Math.abs(a) < Math.abs(bestAngle))) {
-      bestScore = score;
-      bestAngle = a;
-      bestY = score > 0 ? ySum / score : 0;
-    }
-  }
-  return { angle: bestAngle, y: bestY };
-}
-
-// Default placement.
-//   IP stickers — scattered across the full circle (including the back of the
-//     pole) and a centred vertical band so they cluster around eye-level
-//     instead of being thrown the full pan range; seeded by per-sticker
-//     randoms baked into the manifest entries so positions stay stable
-//     between renders.
-//   Project stickers — a wider front-half arc + staggered heights so they
-//     read as a loose grid rather than a tight column.
+// Authored positions are shared by the web scene and the pole print.
 function defaultLayout(d, i) {
   if (d && d.kind === 'illustration-ip') {
     const ix = (typeof d.ix === 'number') ? d.ix : Math.random();
@@ -976,139 +692,101 @@ function defaultLayout(d, i) {
       : (iy * 2 - 1) * (CFG.viewYRange * 0.34);
     return { theta, y };
   }
-  // Project stickers are placed in a compact vertical band near the front
-  // center, with alternating small offsets around the screenshot axis.
-  // Their geometry and pointer-driven drag behavior remain unchanged.
+  // Interlock the prints, leaving the lettering and each tap area clear.
   const authoredPositions = {
-    'shenghuoyin': { theta: -0.25, y: 7.4 },
-    'tashi': { theta: 0.12, y: 5.4 },
-    'zhihu-circle-ai': { theta: -0.08, y: 3.5 },
-    'gather': { theta: 0.31, y: 1.6 },
-    'ikea-aigc': { theta: -0.17, y: -0.2 },
-    'ikea-guide': { theta: 0.05, y: -2.0 },
-    'hci-studio': { theta: -0.36, y: -3.9 },
-    'sixteen': { theta: 0.22, y: -5.9 },
-    'nova-chat': { theta: -0.04, y: -7.8 },
+    'kanshan':        { theta:  .19, y:  6.08 },
+    'shenghuoyin':    { theta: -.33, y:  5.24 },
+    'tashi':          { theta:  .31, y:  4.20 },
+    'zhihu-circle-ai':{ theta: -.20, y:  3.16 },
+    'gather':         { theta:  .38, y:  2.14 },
+    'vibe-ppj':       { theta: -.37, y:  1.06 },
+    'ikea-aigc':      { theta:  .24, y:   .22 },
+    'ikea-guide':     { theta: -.26, y: -1.22 },
+    'vibe-twelve':    { theta:  .33, y: -2.12 },
+    'hci-studio':     { theta: -.29, y: -3.14 },
+    'vibe-qz':        { theta:  .29, y: -4.03 },
+    'sixteen':        { theta: -.27, y: -5.18 },
+    'nova-chat':      { theta:  .24, y: -6.08 },
   };
-  if (authoredPositions[d && d.id]) return authoredPositions[d.id];
-  if (d && d.kind !== 'illustration-ip') {
-    const fallbackAngles = [-0.25, 0.12, -0.08, 0.31, -0.17, 0.05, -0.36, 0.22, -0.04];
-    const projectIndex = Math.floor(i / 2);
-    return {
-      theta: fallbackAngles[i % fallbackAngles.length],
-      y: 7.4 - projectIndex * 1.9,
-    };
-  }
-
-  const cols = 4;
-  const col = i % cols, row = Math.floor(i / cols);
-  // Keep the cluster readable: neighboring stickers may kiss at an edge,
-  // but their centers stay far enough apart that no artwork is fully hidden.
-  const theta = (col - (cols - 1) / 2) * 0.88;
-  const y = 3.4 - row * 2.75 + (col % 2 ? 0.18 : 0);
-  return { theta, y };
+  return authoredPositions[d?.id] || {
+    theta: i % 2 ? .23 : -.24,
+    y: clamp(CFG.viewYRange - .45 - i*1.02, -CFG.viewYRange, CFG.viewYRange)
+  };
 }
 
 function rebuild(entry) {
-  entry.y = clamp(entry.y, -CFG.poleHeight/2 + 1, CFG.poleHeight/2 - 1);
+  const limit = CLAMP_Y - .53 - entry.S/(2*entry.aspect);
+  entry.y = clamp(entry.y, -limit, limit);
   // Hard depth boundary: no easing or stale state may place the artwork
   // inside the pole. This prevents z-fighting/occlusion stripes at contact.
   const safeLift = Math.max(REST_LIFT, entry.lift);
-  // sticker (margin a little wider so outline can spill past the artwork)
-  const g = buildStickerGeometry(
-    entry.theta, entry.y, entry.S, safeLift, entry.aspect, 0.08, entry, entry.mesh.geometry
-  );
-  entry.mesh.geometry = g;
-  // shadow — almost-touching contact shadow that softens with blur, not by
-  // moving away. As lift grows (drag), it drops slightly + softens further.
-  if (entry.shMesh) {
-    const peelAmount = clamp(entry.peel || 0, 0, 1);
-    const yOff  = -0.02 - safeLift * 0.18 - peelAmount * 0.035;
-    const scale = 1.04 + safeLift * 0.10 + peelAmount * 0.035;
-    // wider margin on shadow so the blur tail can fade past the artwork
-    const sg = buildStickerGeometry(
-      entry.theta, entry.y + yOff, entry.S * scale, 0.001, entry.aspect, 0.18, entry,
-      entry.shMesh.geometry.attributes.position ? entry.shMesh.geometry : undefined
-    );
-    entry.shMesh.geometry = sg;
-    const u = entry.shMesh.material.uniforms;
-    u.strength.value = 0.35 - safeLift * 0.18 - peelAmount * 0.22;
-    u.blurPx.value   = 10.0 + safeLift * 14.0 + peelAmount * 9.0;
+  buildStickerGeometry(entry.theta, entry.y, entry.S, safeLift, entry.aspect, entry.mesh.geometry);
+  if (!entry.focus || reducedMotion()) return;
+  const geo = entry.mesh.geometry, {position,uv} = geo.attributes;
+  const plane = focusPlane(entry);
+  for (let i=0;i<position.count;i++) {
+    writeLift(position, i, plane, (uv.getX(i)-.5)*entry.S, (uv.getY(i)-.5)*entry.S/entry.aspect, 0);
+  }
+  position.needsUpdate = true;
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+}
+
+// Interpolate the printed mesh itself from an arc to a sheet. The same
+// coordinates are used for hit testing, the first peel frame and the index.
+function focusPlane(s) {
+  const rel = shortestAngleDelta(s.theta, cameraAngle + narrowYaw);
+  const face = s.theta - clamp(.92*rel,-.43,.43);
+  const mid = s.theta - clamp(.13*rel,-.062,.062);
+  const r = CFG.poleRadius + .46;
+  const roll = -.043*Math.tanh(9*rel);
+  // Constrain the flat sheet to the right edge of the viewport. Measure
+  // against the actual off-axis frustum (the pole is cropped on a phone).
+  const yaw = cameraAngle+narrowYaw;
+  const half = .535*s.S*(Math.cos(roll)+Math.abs(Math.sin(roll))/s.aspect);
+  const edge = r*Math.sin(mid-yaw) + half*Math.cos(face-yaw);
+  const depth = CFG.camZDefault - r*Math.cos(mid-yaw) + half*Math.sin(face-yaw);
+  const inset = clamp(edge-depth*rightSlope,0,1.13)*(1-smooth01((Math.abs(rel)-.4)/.46));
+  return { x:r*Math.sin(mid)-inset*Math.cos(yaw), y:s.y+.045, z:r*Math.cos(mid)+inset*Math.sin(yaw), f:s.focus,
+    cs:Math.cos(face), sn:Math.sin(face), a:1.07*Math.cos(roll), b:1.07*Math.sin(roll) };
+}
+function writeLift(p,i,o,x,y,z) {
+  const u=x*o.a-y*o.b, v=x*o.b+y*o.a, m=1-o.f;
+  p.setXYZ(i, m*p.getX(i)+o.f*(o.x+u*o.cs+z*o.sn), m*p.getY(i)+o.f*(o.y+v),
+    m*p.getZ(i)+o.f*(o.z-u*o.sn+z*o.cs));
+}
+
+let lastFocusTick = 0;
+function stepFocus(now) {
+  const dt = clamp(now-lastFocusTick,0,52);
+  lastFocusTick = now;
+  const still = reducedMotion();
+  for (const s of stickers) {
+    if (s === peeledStickerForDetail) continue;
+    const view = cameraAngle+narrowYaw;
+    const rel = Math.abs(shortestAngleDelta(s.theta,view));
+    const active = s===featuredSticker && s.appear>=1 && (!dragging || !dragMoved) && interactionsReady &&
+      (still || now-s.focusSince>=64);
+    const goal = active ? 1-smooth01((rel-.86)/.34) : 0;
+    if (!goal && !s.focus) continue;
+    const u = s.mesh.material.uniforms;
+    if (!still && goal && !s.focus && now*.001-u.sweepStart.value > .45)
+      u.sweepStart.value = now*.001;
+    s.focusPhase = still ? goal : s.focusPhase + clamp(goal-s.focusPhase,-dt/215,dt/300);
+    const f = smooth01(s.focusPhase);
+    if (Math.abs(s.focus-f)<1e-6 && s.focusView===view && s.frameVersion===framing && s.motionStill===still) continue;
+    s.focusView = view;
+    s.frameVersion = framing;
+    s.motionStill = still;
+    u.focus.value = s.focus = f;
+    if (!dragging || dragging!==s) s.mesh.renderOrder = f>.02 ? (active ? 9900 : 9800) : s.baseRenderOrder;
+    rebuild(s);
   }
 }
 
-// Flat detached representation. It stays tangent to the cylinder at the
-// pointer-mapped surface position, so dragging remains predictable while the
-// artwork itself is no longer bent around the pole.
-function buildFlatGeometry(S, aspect, margin) {
-  const m  = (typeof margin === 'number') ? margin : 0.08;
-  const ar = (aspect && aspect > 0) ? aspect : 1;
-  const halfW = (S       * (1 + 2 * m)) / 2;
-  const halfH = ((S / ar) * (1 + 2 * m)) / 2;
-  const pos = new Float32Array([
-    -halfW, -halfH, 0,
-     halfW, -halfH, 0,
-    -halfW,  halfH, 0,
-     halfW,  halfH, 0,
-  ]);
-  const uvs = new Float32Array([
-       -m,    -m,
-     1 + m,    -m,
-       -m, 1 + m,
-     1 + m, 1 + m,
-  ]);
-  const idx = [0, 1, 2, 1, 3, 2];
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g;
-}
-function updateFlatPose(entry) {
-  if (!entry.flat) return;
-  const radius = CFG.poleRadius + DRAG_LIFT + 0.08;
-  entry.flat.position.set(
-    Math.sin(entry.theta) * radius,
-    entry.y,
-    Math.cos(entry.theta) * radius
-  );
-  entry.flat.rotation.set(0, entry.theta, 0);
-}
-function detachSticker(entry) {
-  if (!entry || entry.detached) return;
-  entry.detached = true;
-  entry.peel = 1;
-  entry._targetPeel = 1;
-  entry.mesh.visible = false;
-  if (entry.shMesh) entry.shMesh.visible = false;
-  updateFlatPose(entry);
-  entry.flat.visible = true;
-  entry.flat.scale.set(0.94, 0.94, 0.94);
-  gsap.to(entry.flat.scale, {
-    x: 1, y: 1, z: 1,
-    duration: reducedMotion() ? 0 : 0.16,
-    ease: 'power2.out',
-    overwrite: 'auto'
-  });
-  if (peelAudioState) emitPeelGrain(peelAudioState.peak, 1, true);
-  // The tear is complete. Flat dragging and reattachment must be silent.
-  peelAudioState = null;
-}
-// Called every frame for the currently dragged flat sticker.
-function syncFlatToView() {
-  if (dragging && dragging.flat && dragging.flat.visible) {
-    updateFlatPose(dragging);
-  }
-}
-
-/* ---------- lightweight velocity-reactive peel audio ----------
- * Inspired by Sticker Forge's interaction model, but synthesized locally:
- * no copied samples, no extra download, and silence while the pointer rests.
- */
+// Short filtered grains tick with the amount of adhesive released.
 let peelAudioCtx = null;
 let peelNoise = null;
-let peelAudioState = null;
 function ensurePeelAudio() {
   if (peelAudioCtx) {
     if (peelAudioCtx.state === 'suspended') peelAudioCtx.resume();
@@ -1127,10 +805,6 @@ function ensurePeelAudio() {
     data[i] = last;
   }
   return peelAudioCtx;
-}
-function startPeelAudio(e) {
-  ensurePeelAudio();
-  peelAudioState = { x: e.clientX, y: e.clientY, at: performance.now(), grainAt: 0, peak: 0 };
 }
 function emitPeelGrain(speed, progress, release) {
   const ctx = ensurePeelAudio();
@@ -1152,94 +826,30 @@ function emitPeelGrain(speed, progress, release) {
   src.start(now, Math.random() * 0.04, release ? 0.12 : 0.055);
   src.stop(now + 0.14);
 }
-function playPeelAudio(e, progress) {
-  if (!peelAudioState) return;
-  const now = performance.now();
-  const dt = Math.max(8, now - peelAudioState.at);
-  const speed = Math.hypot(e.clientX - peelAudioState.x, e.clientY - peelAudioState.y) / dt * 1000;
-  peelAudioState.peak = Math.max(peelAudioState.peak, speed);
-  const interval = clamp(92 - speed * 0.16, 24, 90);
-  if (speed > 28 && now - peelAudioState.grainAt > interval) {
-    emitPeelGrain(speed, progress, false);
-    peelAudioState.grainAt = now;
-  }
-  peelAudioState.x = e.clientX;
-  peelAudioState.y = e.clientY;
-  peelAudioState.at = now;
-}
-function finishPeelAudio(detached) {
-  // Cancelling or reattaching is silent; grains only play while material is
-  // actively being peeled from the pole.
-  peelAudioState = null;
-}
-function beginStickerForgeClickSound() {
-  // Reuse Sticker Forge's own sampled peel sound, but keep the scripted click
-  // interaction clean: only fire its short, crisp finish slice at full peel.
-  const audio = stickerForge?.renderer?.peelAudio;
-  if (!audio) return null;
-  // Going through setOptions lets the library select its embedded audio sprite
-  // (the raw source URL is intentionally private to the bundle).
-  stickerForge.setOptions({ sound: { enabled: true, volume: 0.7 } });
-  audio.unlock();
-  audio.begin(0, performance.now());
-  return audio;
-}
-function finishStickerForgeClickSound(audio) {
-  if (!audio) return;
-  // The quick progress jump crosses Sticker Forge's detach threshold and
-  // triggers its bundled finish sample; no synthesized rubbing grains.
-  audio.update(1, performance.now(), 0);
-  audio.end(1);
-  // Let the short finish sample play out. Disabling audio immediately calls
-  // Sticker Forge's reset path, which stops the voice before the first frame.
-  setTimeout(() => {
-    stickerForge?.setOptions({ sound: { enabled: true, volume: 0 } });
-  }, 180);
-}
-
 /* ============ INTERACTION ============ */
 let lastTapAt = 0;     // for double-tap detection on empty space
 let rotateMoved = false;
+// Keep raycasting in canvas coordinates, but let a visible preview receive
+// its own clicks and swipes through the transparent part of the drawing.
 function bindEvents() {
-  const el = renderer.domElement;
-  el.addEventListener('pointerdown', (event) => {
-    if (!interactionsReady) return;
-    onDown(event);
-  });
-  el.addEventListener('pointermove', (event) => {
-    if (!interactionsReady) return;
-    onMove(event);
-  });
-  el.addEventListener('pointerdown', () => {
-    // Clear any hover intent synchronously, before pointer capture and click
-    // handling. This prevents a pending hover timer from firing mid-peel.
-    cancelHoverFocus();
-  }, { capture: true });
+  const el = container;
+  el.addEventListener('pointerdown', onDown);
+  el.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', onUp);
   el.addEventListener('pointercancel', (e) => onUp(e, true));
   el.addEventListener('lostpointercapture', (e) => {
     if (dragging || rotating) onUp(e, true);
   });
   window.addEventListener('blur', () => {
+    clearHover();
     if (dragging || rotating) onUp({}, true);
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && (dragging || rotating)) onUp({}, true);
   });
   window.addEventListener('resize', onResize);
-  el.addEventListener('pointerleave', () => {
-    hideTag();
-    cancelHoverFocus();
-    clearFocusedSticker();
-  });
-  // Mouse-wheel and macOS two-finger trackpad gestures both arrive as wheel
-  // events. Let the page's project rail consume them one project at a time.
-  el.addEventListener('wheel', (e) => {
-    e.preventDefault();
-    window.dispatchEvent(new CustomEvent('room:projectwheel', {
-      detail: { deltaY: e.deltaY }
-    }));
-  }, { passive: false });
+  el.addEventListener('pointerleave', () => { hoveredSticker = null; });
+  // The page owns wheel navigation across the pole and the index.
 }
 function setPointer(e) {
   const r = renderer.domElement.getBoundingClientRect();
@@ -1253,9 +863,6 @@ function alphaAt(entry, uv) {
   const ctx = entry._alphaCtx;
   if (!ctx || uv.x < 0 || uv.x > 1 || uv.y < 0 || uv.y > 1) return 0;
   const w = ctx.canvas.width, h = ctx.canvas.height;
-  // texture UV.y was inverted in geometry build (1-fy in inner region remap),
-  // so we use uv directly here — the geometry builder maps texture's [0,1]
-  // to inner region of the mesh.
   const x = Math.min(w - 1, Math.max(0, Math.floor(uv.x * w)));
   const y = Math.min(h - 1, Math.max(0, Math.floor((1 - uv.y) * h)));
   try { return ctx.getImageData(x, y, 1, 1).data[3] / 255; } catch (e) { return 0; }
@@ -1264,128 +871,131 @@ function alphaAt(entry, uv) {
 // walking ALL ray intersections (not just the first), in order of distance,
 // and skipping any whose alpha at the hit UV is transparent.
 function pickStickerByAlpha() {
-  const all = raycaster.intersectObjects(stickers.map(s => s.mesh), false);
-  if (!all.length) return null;
-  const pHit = raycaster.intersectObject(pole, false)[0];
-  for (const h of all) {
-    if (pHit && h.distance > pHit.distance) break; // behind the pole — done
-    const entry = stickers.find(s => s.mesh === h.object);
-    if (!entry || !h.uv) continue;
-    if (alphaAt(entry, h.uv) > 0.05) {
-      entry._pickUv = h.uv.clone();
-      return entry;
+  const hits = raycaster.intersectObjects(stickers.map(s => s.mesh), false);
+  if (!hits.length) return null;
+  const poleHit = raycaster.intersectObject(pole, false)[0];
+  // Coplanar artwork is stacked by render order. Follow that same stacking
+  // here instead of relying on sub-pixel differences between triangle chords.
+  let selected = null;
+  for (const hit of hits) {
+    if (poleHit && hit.distance > poleHit.distance) break;
+    if (!hit.object.visible || !hit.uv) continue;
+    if (selected && selected.mesh.renderOrder >= hit.object.renderOrder) continue;
+    const entry = stickers.find(s => s.mesh === hit.object);
+    if (entry && alphaAt(entry,hit.uv) > .05) {
+      entry._pickUv = hit.uv.clone();
+      selected = entry;
     }
   }
-  return null;
+  return selected;
 }
 function onDown(e) {
-  if (!interactionsReady) return;
+  if (!revealed || isPaused || peeledStickerForDetail) return;
+  const held = e.pointerType === "mouse" && stableHover(e);
+  clearHover();
   // Recover defensively if the browser swallowed the previous gesture's
   // ending event. A new gesture must never inherit a curled sticker state.
   if (dragging || rotating) onUp(e, true);
-  // Any pointer activity dismisses the wiggle hint for this session; if the
-  // visitor actually opens a sticker we'll persist it (see onUp).
-  stopHint();
-  // A fresh gesture takes control from hover focus or the previous glide.
-  killCameraInertia();
-  if (_rotAnim) { _rotAnim.kill(); _rotAnim = null; }
-  if (_yAnim) { _yAnim.kill(); _yAnim = null; }
+  // A direct gesture interrupts the previous camera movement.
+  stopCameraMotion();
   setPointer(e);
   raycaster.setFromCamera(pointer, camera);
-  const roomRect = container.getBoundingClientRect();
-  const pointX = e.clientX - roomRect.left;
-  const pointY = e.clientY - roomRect.top;
-  const forgeOwnsHit = stickerForgeEntry && stickerForgeBounds
-    && stickerForgeHost?.style.display !== 'none'
-    && pointX >= stickerForgeBounds.left && pointX <= stickerForgeBounds.left + stickerForgeBounds.width
-    && pointY >= stickerForgeBounds.top && pointY <= stickerForgeBounds.top + stickerForgeBounds.height;
-  // The source mesh is hidden while Sticker Forge renders the peeled sheet;
-  // continue treating that on-screen sheet as the draggable/clickable target.
-  const picked = forgeOwnsHit ? stickerForgeEntry : pickStickerByAlpha();
+  const picked = interactionsReady ? held || pickStickerByAlpha() : null;
   downPos = { x: e.clientX, y: e.clientY };
-  try { renderer.domElement.setPointerCapture(e.pointerId); } catch (err) {}
-  if (picked) {
-    // A click owns the gesture from its first frame. Cancel hover entrance,
-    // contextual focus and any camera tween before starting the peel so the
-    // same sticker cannot also enter the centre-focus animation.
-    cancelHoverFocus();
-    clearFocusedSticker();
-    hideTag();
-    stickerForgeScaleTween?.kill();
-    stickerForgeScaleTween = null;
-    stickerForgeTimeline?.kill();
-    stickerForgeTimeline = null;
-    if (stickerForgeEntry === picked && peeledStickerForDetail !== picked) hideStickerForge(picked);
-    if (_rotAnim) { _rotAnim.kill(); _rotAnim = null; }
-    if (_yAnim) { _yAnim.kill(); _yAnim = null; }
-    dragging = picked;
-    // Initial illustration ordering is intentionally bottom-weighted, but any
-    // direct drag promotes the picked sticker into the shared foreground stack.
-    promoteSticker(dragging);
-    dragging._touch = (e.pointerType === 'touch');
-    dragging._targetTheta = picked.theta;
-    dragging._targetY = picked.y;
-    dragging.peel = 0;
-    dragging._targetPeel = 0;
-    dragging.detached = false;
-    dragging.peelEdge = null;
-    const surfaceHit = raycaster.intersectObject(pole, false)[0];
-    const hitTheta = surfaceHit ? Math.atan2(surfaceHit.point.x, surfaceHit.point.z) : picked.theta;
-    dragging._grabThetaOffset = shortestAngleDelta(picked.theta, hitTheta);
-    dragging._grabYOffset = surfaceHit ? picked.y - surfaceHit.point.y : 0;
-    gsap.killTweensOf(dragging, 'lift,peel,peelTension');
-    dragging.peelTension = 0;
-    const pressed = dragging;
-    gsap.to(pressed, {
-      lift: REST_LIFT,
-      peel: 0,
-      duration: reducedMotion() ? 0 : 0.13,
-      ease: 'power2.out',
-      overwrite: 'auto',
-      // Capture this entry. Referencing the mutable global `dragging` here
-      // can rebuild the wrong sticker after a cancelled gesture.
-      onUpdate: () => rebuild(pressed),
-    });
-    dragMoved = false;
-    return;
-  }
-  // empty space (or click landed on the pole / back-side sticker) -> spin & pan
-  cancelHoverFocus();
-  clearFocusedSticker();
+  try { container.setPointerCapture(e.pointerId); } catch (err) {}
+  const touch = e.pointerType === 'touch';
+  if (picked && !touch) return beginStickerDrag(picked, false);
+
+  // Touch scrolls across both metal and vinyl. Holding a sticker before
+  // sliding it sideways deliberately picks it up for repositioning.
+  const now = performance.now();
   rotateMoved = false;
   rotating = {
+    candidate: picked,
+    vertical: false,
     startX: e.clientX,
     startY: e.clientY,
     lastX: e.clientX,
     lastY: e.clientY,
-    lastAt: performance.now(),
+    lastAt: now,
     velocityAngle: 0,
     velocityY: 0,
     baseRot: cameraAngle,
     baseY: viewY,
-    touch: (e.pointerType === 'touch'),
+    startedAtTop: atPoleStart(),
+    startedAtBottom: atLowerEdge,
+    touch,
   };
 }
+function beginStickerDrag(picked, touch) {
+  dragging = picked;
+  // Initial illustration ordering is intentionally bottom-weighted, but any
+  // direct drag promotes the picked sticker into the shared foreground stack.
+  promoteSticker(dragging);
+  dragging._touch = touch;
+  dragging._targetTheta = picked.theta;
+  dragging._targetY = picked.y;
+  const surfaceHit = raycaster.intersectObject(pole, false)[0];
+  const hitTheta = surfaceHit ? Math.atan2(surfaceHit.point.x, surfaceHit.point.z) : picked.theta;
+  dragging._grabThetaOffset = shortestAngleDelta(picked.theta, hitTheta);
+  dragging._grabYOffset = surfaceHit ? picked.y - surfaceHit.point.y : 0;
+  dragMoved = false;
+}
 function onMove(e) {
-  if (!interactionsReady) return;
+  if (!interactionsReady && !rotating) return;
   // Mouse buttons reaching zero without pointerup means capture was lost.
   if ((dragging || rotating) && e.pointerType === 'mouse' && e.buttons === 0) {
     onUp(e, true);
     return;
   }
-  updateHoverTag(e);
+  // Each sticker owns its start time. Leaving or hovering another sticker
+  // never cancels a sweep already in flight.
+  if (!rotating && !dragging) {
+    if (e.pointerType === 'touch' || peeledStickerForDetail || stableHover(e)) return;
+    hoverX = e.clientX;
+    hoverClientY = e.clientY;
+    setPointer(e);
+    raycaster.setFromCamera(pointer, camera);
+    const picked = pickStickerByAlpha();
+    container.style.cursor = picked ? 'pointer' : '';
+    if (picked === hoveredSticker) return;
+    hoveredSticker = picked;
+    // Passing over several stickers can still trigger their independent
+    // glints, without making the left column flash through every item.
+    hoverY = viewY;
+    hoverAngle = cameraAngle;
+    hoverReadyAt = performance.now() + 75;
+    if (picked && !reducedMotion()) {
+      const uniforms = picked.mesh.material.uniforms;
+      const now = performance.now() * .001;
+      if (now - uniforms.sweepStart.value >= SWEEP_SECONDS) {
+        uniforms.sweepStart.value = now;
+      }
+    }
+    return;
+  }
+  if (rotating && !rotateMoved) {
+    const dx = e.clientX - rotating.startX;
+    const dy = e.clientY - rotating.startY;
+    if (Math.hypot(dx, dy) <= (rotating.candidate ? CLICK_SLOP_PX : 5)) return;
+    rotateMoved = true;
+    rotating.vertical = Math.abs(dy) > Math.abs(dx) * 1.1;
+    const picked = rotating.candidate;
+    rotating.candidate = null;
+    // Until the first deliberate movement lastAt is the pointer-down time.
+    if (picked && !rotating.vertical && performance.now() - rotating.lastAt >= STICKER_HOLD_MS) {
+      rotating = null;
+      beginStickerDrag(picked, true);
+    }
+  }
   if (rotating) {
     const now = performance.now();
     const dx = e.clientX - rotating.startX;
     const dy = e.clientY - rotating.startY;
-    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) rotateMoved = true;
-    const turns = rotating.touch ? ORBIT_TOUCH_TURNS_PER_VIEW : ORBIT_TURNS_PER_VIEW;
-    const anglePerPx = -(Math.PI * 2 * turns) / Math.max(1, window.innerWidth);
+    const anglePerPx = rotating.vertical ? 0 : -orbitRate(rotating.touch);
     cameraAngle = rotating.baseRot + dx * anglePerPx;
-    // Vertical pan works for both mouse and touch — baseCam() clamps viewY
-    // to the safe range. Touch keeps a little more gain because finger travel
-    // is shorter than mouse travel.
-    const gain = rotating.touch ? PAN_GAIN_TOUCH : PAN_GAIN_MOUSE;
+    // Ignore vertical wobble during a horizontal swipe, including its glide.
+    const gain = rotating.touch && !rotating.vertical ? 0 : unitsPerPixel();
     viewY = clamp(rotating.baseY + dy * gain, -CFG.viewYRange, CFG.viewYRange);
 
     // Low-pass recent pointer speed so noisy events do not create a wild
@@ -1403,10 +1013,8 @@ function onMove(e) {
     rotating.lastAt = now;
     return;
   }
-  if (!dragging) return;
   const pointerTravel = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
   if (pointerTravel > CLICK_SLOP_PX) dragMoved = true;
-  dragging._targetPeel = 0;
   // Keep the camera still and map the pointer directly onto the pole. The
   // original pickup offset prevents the sticker jumping under the cursor.
   setPointer(e);
@@ -1428,10 +1036,32 @@ function onUp(e = {}, cancelled = false) {
   if (finishingPointer) return;
   finishingPointer = true;
   try {
+  // A quick flick can be delivered as down/up with no intermediate frame.
+  if (!cancelled && rotating?.touch && !rotateMoved && e.pointerType === 'touch') onMove(e);
   if (rotating) {
     const wasTap = !cancelled && !rotateMoved;
     const release = rotating;
     rotating = null;
+    if (wasTap && release.candidate) {
+      promoteSticker(release.candidate);
+      animateStickerPeelToDetail(release.candidate);
+      return;
+    }
+    // Consume the remaining travel first, then hand off any deliberate overscroll.
+    const up = release.startY - e.clientY;
+    if (!cancelled && release.vertical && release.startedAtTop && up < -52 &&
+        -up > 1.4 * Math.abs(e.clientX - release.startX)) {
+      window.dispatchEvent(new CustomEvent('room:intro'));
+      return;
+    }
+    const distanceToEnd = (release.baseY + CFG.viewYRange) / unitsPerPixel();
+    if (!cancelled && release.vertical && up - distanceToEnd > (release.startedAtBottom ? 26 : 46) &&
+        up > 1.12 * Math.abs(e.clientX - release.startX)) {
+      viewY = -CFG.viewYRange;
+      baseCam();
+      window.dispatchEvent(new CustomEvent('room:openindex'));
+      return;
+    }
     if (!cancelled && !wasTap && !reducedMotion()) {
       // Exponential freshness avoids an abrupt cutoff if pointerup arrives a
       // frame after the last pointermove.
@@ -1469,33 +1099,17 @@ function onUp(e = {}, cancelled = false) {
         });
       }
     }
-    // Double-tap on empty space -> spin and pan to the densest sticker cluster.
-    if (wasTap) {
-      if (release.touch) {
-        const direction = downPos.y < window.innerHeight * 0.5 ? -1 : 1;
-        window.dispatchEvent(new CustomEvent('room:projectwheel', {
-          detail: { deltaY: direction * 80 }
-        }));
-        scheduleHint(3000);
-        return;
-      }
+    // Only a deliberate desktop double-click recenters the pole.
+    if (wasTap && !release.touch) {
       const now = performance.now();
       if (now - lastTapAt < 350) {
         lastTapAt = 0;
-        const target = densestPose();
-        if (target) {
-          const safe = safeViewYRange();
-          const targetY = clamp(target.y, -safe, safe);
-          tweenCameraAngle(target.angle, 520);
-          tweenViewY(targetY, 520);
-        }
+        tweenCameraAngle(0, 520);
+        tweenViewY(CFG.viewYRange, 520);
       } else {
         lastTapAt = now;
       }
     }
-    // Empty-space tap/drag finished without opening anything — resume the
-    // hint loop after a quiet beat so it doesn't fire on top of the user.
-    scheduleHint(3000);
     return;
   }
   if (!dragging) return;
@@ -1503,718 +1117,278 @@ function onUp(e = {}, cancelled = false) {
   if (dragMoved) {
     released.theta = released._targetTheta;
     released.y = released._targetY;
-    if (!released.detached) rebuild(released);
+    rebuild(released);
     savePos(released.data.id, released.theta, released.y);
   }
   else if (!cancelled && modalApi && modalApi.open) {
-    // First sticker tap — dismiss the click-hint loop permanently.
-    try { localStorage.setItem(HINT_KEY, '1'); } catch (_) {}
-    stopHint();
     dragging = null;
-    finishPeelAudio(false);
     animateStickerPeelToDetail(released);
     return;
   }
-  // Moving is a surface-only gesture. A sticker remains attached to the
-  // cylinder throughout; a tap opens its project detail page.
-  if (released.detached) {
-    released.flat.visible = false;
-    released.detached = false;
-  }
-  released.lift = REST_LIFT;
-  released.peel = 0;
-  released._targetPeel = 0;
-  released.peelEdge = null;
-  rebuild(released);
-  // hide the flat preview, restore the curved sticker on the cylinder
-  if (released.shMesh) released.shMesh.visible = true;
-  released.mesh.visible = true;
-  finishPeelAudio(false);
-  gsap.killTweensOf(released, 'lift,peel,peelTension');
-  released.peelTension = 0;
-  // Geometry is rebuilt exactly once at its final safe radius. Reattachment
-  // feedback is material-only, so no transition frame can expose mesh strips.
-  const reflectUniform = released.mesh.material.uniforms.reflectStrength;
-  gsap.killTweensOf(reflectUniform);
-  reflectUniform.value = reducedMotion() ? 0.72 : 0.96;
-  gsap.to(reflectUniform, {
-    value: 0.72,
-    duration: reducedMotion() ? 0 : 0.28,
-    ease: 'power2.out',
-    overwrite: 'auto'
-  });
-  if (released.shMesh) {
-    const shadowUniforms = released.shMesh.material.uniforms;
-    gsap.killTweensOf([shadowUniforms.strength, shadowUniforms.blurPx]);
-    if (!reducedMotion()) {
-      shadowUniforms.strength.value = 0.14;
-      shadowUniforms.blurPx.value = 20;
-    }
-    gsap.to(shadowUniforms.strength, {
-      value: 0.345,
-      duration: reducedMotion() ? 0 : 0.22,
-      ease: 'power2.out',
-      overwrite: 'auto'
-    });
-    gsap.to(shadowUniforms.blurPx, {
-      value: 10.35,
-      duration: reducedMotion() ? 0 : 0.22,
-      ease: 'power2.out',
-      overwrite: 'auto'
-    });
+  // Repositioning stays flush. Only a click peels the sheet away.
+  if (dragMoved && !cancelled && !reducedMotion()) {
+    released.mesh.material.uniforms.sweepStart.value = performance.now() * .001;
   }
   dragging = null;
   } finally {
     // Clearing state happens before releasing capture so a synchronous
     // lostpointercapture event cannot run the cleanup twice.
     try {
-      if (e.pointerId != null) renderer.domElement.releasePointerCapture(e.pointerId);
+      if (e.pointerId != null) container.releasePointerCapture(e.pointerId);
     } catch (err) {}
     finishingPointer = false;
   }
 }
 
-
-
-
-function updateHoverTag(e) {
-  if (!tagEl) return;
-  if (!interactionsReady) { hideTag(); return; }
-  // Keep pointer-up over the peeled sticker from starting a second hover
-  // entrance while the click-to-detail peel is already running.
-  if (peeledStickerForDetail) { hideTag(); cancelHoverFocus(); return; }
-  if (dragging || rotating) { hideTag(); cancelHoverFocus(); return; }
-  setPointer(e);
-  raycaster.setFromCamera(pointer, camera);
-  const picked = pickStickerByAlpha();
-  if (picked) {
-    if (focusedSticker && focusedSticker !== picked) clearFocusedSticker();
-    if (focusedSticker === picked) updateFocusedTag();
-    else showTag(picked.data.name, e.clientX, e.clientY);
-    scheduleHoverFocus(picked, e);
-  } else if (focusedSticker && focusedPointer
-    && Math.hypot(e.clientX - focusedPointer.x, e.clientY - focusedPointer.y) < 52) {
-    // Camera motion can move the focused sticker away from a stationary
-    // pointer. Keep its anchored label until the user deliberately moves on.
-    updateFocusedTag();
-  } else {
-    clearFocusedSticker();
-    hideTag();
-    cancelHoverFocus();
-  }
-}
-function scheduleHoverFocus(entry, event) {
-  if (!interactionsReady || (event.pointerType !== 'mouse' && event.pointerType !== 'pen')) return;
-  if (hoverFocusTarget === entry) return;
-  cancelHoverFocus();
-  hoverFocusTarget = entry;
-  const pointerAtIntent = { x: event.clientX, y: event.clientY };
-  hoverFocusTimer = setTimeout(() => {
-    hoverFocusTimer = null;
-    if (!interactionsReady || dragging || rotating || hoverFocusTarget !== entry) return;
-    focusedSticker = entry;
-    focusedPointer = pointerAtIntent;
-    tagEl.classList.add('anchored');
-    window.dispatchEvent(new CustomEvent('room:stickerfocus', {
-      detail: { id: entry.data.id, kind: entry.data.kind || 'project', sticker: entry.data }
-    }));
-    const safe = safeViewYRange();
-    tweenCameraAngle(entry.theta, 480);
-    if (Math.abs(entry.y) <= safe) tweenViewY(entry.y, 480);
-    gsap.delayedCall(reducedMotion() ? 0 : 0.5, () => {
-      if (focusedSticker === entry && hoverFocusTarget === entry && !dragging) animateHoverFocus(entry);
-    });
-  }, HOVER_FOCUS_DELAY);
-}
-function choosePeelEdge(entry) {
-  const uv = entry._pickUv || { x: 0.5, y: 0.5 };
-  const edges = [['left', uv.x], ['right', 1 - uv.x], ['bottom', uv.y], ['top', 1 - uv.y]];
-  edges.sort((a, b) => a[1] - b[1]);
-  return edges[0][0];
-}
-const _forgeWorld = new THREE.Vector3();
-const _forgeSurface = { pos: new THREE.Vector3(), normal: new THREE.Vector3() };
-function forgeProject(theta, y, xOffset = 0, yOffset = 0, lift = FOCUS_LIFT) {
-  getPoleSurface(theta + xOffset / CFG.poleRadius, y + yOffset, _forgeSurface, lift);
-  _forgeWorld.copy(_forgeSurface.pos).project(camera);
-  const rect = container.getBoundingClientRect();
-  return {
-    x: (0.5 + _forgeWorld.x * 0.5) * rect.width,
-    y: (0.5 - _forgeWorld.y * 0.5) * rect.height
-  };
-}
-function positionStickerForge(entry, allowFall = stickerForgeFallRoom, syncDisplay = true) {
-  if (!stickerForgeTarget || !entry || !container) return;
-  const h = entry.S / Math.max(entry.aspect || 1, 0.01);
-  const lift = entry.lift ?? REST_LIFT;
-  const center = forgeProject(entry.theta, entry.y, 0, 0, lift);
-  const left = forgeProject(entry.theta, entry.y, -entry.S / 2, 0, lift);
-  const right = forgeProject(entry.theta, entry.y, entry.S / 2, 0, lift);
-  const top = forgeProject(entry.theta, entry.y, 0, h / 2, lift);
-  const bottom = forgeProject(entry.theta, entry.y, 0, -h / 2, lift);
-  const width = Math.max(24, Math.hypot(right.x - left.x, right.y - left.y));
-  const height = Math.max(24, Math.hypot(bottom.x - top.x, bottom.y - top.y));
-  const rotation = Math.atan2(right.y - left.y, right.x - left.x) * 180 / Math.PI;
-  // During a peel, render into the viewport-sized canvas and offset the
-  // sticker inside Sticker Forge's scene. Oversized canvases hit GPU limits
-  // and create the rectangular crop seen on tall portrait stickers.
-  const rect = container.getBoundingClientRect();
-  if (allowFall) {
-    stickerForgeTarget.style.left = '0px';
-    stickerForgeTarget.style.top = '0px';
-    stickerForgeTarget.style.width = `${rect.width}px`;
-    stickerForgeTarget.style.height = `${rect.height}px`;
-    stickerForgeTarget.style.transform = 'none';
-    stickerForgeFallOffset = {
-      x: (center.x - rect.width / 2) * 2 / rect.height,
-      y: (rect.height / 2 - center.y) * 2 / rect.height,
-      rotation: rotation * Math.PI / 180
-    };
-  } else {
-    const canvasWidth = width * 1.5;
-    const canvasHeight = height * 1.5;
-    stickerForgeTarget.style.left = `${center.x - canvasWidth / 2}px`;
-    stickerForgeTarget.style.top = `${center.y - canvasHeight / 2}px`;
-    stickerForgeTarget.style.width = `${canvasWidth}px`;
-    stickerForgeTarget.style.height = `${canvasHeight}px`;
-    stickerForgeTarget.style.transform = `rotate(${rotation}deg) scale(${stickerForgeHoverScale})`;
-    stickerForgeFallOffset = null;
-  }
-  const radians = rotation * Math.PI / 180;
-  const boundWidth = Math.abs(width * Math.cos(radians)) + Math.abs(height * Math.sin(radians));
-  const boundHeight = Math.abs(width * Math.sin(radians)) + Math.abs(height * Math.cos(radians));
-  stickerForgeBounds = {
-    left: center.x - boundWidth / 2,
-    top: center.y - boundHeight / 2,
-    width: boundWidth,
-    height: boundHeight
-  };
-  if (syncDisplay && !(_rotAnim || _yAnim || _inertiaAnim) && stickerForge && (!stickerForgeDisplay
-    || Math.abs(stickerForgeDisplay.width - width) > 1.5
-    || Math.abs(stickerForgeDisplay.height - height) > 1.5)) {
-    stickerForgeDisplay = { width, height };
-    stickerForge.setOptions({ display: stickerForgeDisplay });
-  }
-}
-function ensureStickerForgeLayer() {
-  if (stickerForgeHost) return;
-  stickerForgeHost = document.createElement('div');
-  stickerForgeHost.className = 'sticker-forge-overlay';
-  stickerForgeTarget = document.createElement('div');
-  stickerForgeTarget.className = 'sticker-forge-target';
-  stickerForgeHost.appendChild(stickerForgeTarget);
-  container.appendChild(stickerForgeHost);
-}
-function stickerForgeMotion(entry) {
-  const edge = choosePeelEdge(entry);
-  const pairs = {
-    left: [{ x: 0, y: 0.5 }, { x: 1, y: 0.5 }],
-    right: [{ x: 1, y: 0.5 }, { x: 0, y: 0.5 }],
-    top: [{ x: 0.5, y: 0 }, { x: 0.5, y: 1 }],
-    bottom: [{ x: 0.5, y: 1 }, { x: 0.5, y: 0 }]
-  };
-  const [origin, target] = pairs[edge];
-  return { origin, target };
-}
-export async function peelLoaderLogo() {
-  const loader = document.getElementById('room-loader');
-  const target = document.getElementById('room-loader-forge');
-  if (!loader || !target) return false;
-  if (reducedMotion()) return true;
-  if (loaderStickerForgePromise) return loaderStickerForgePromise;
-
-  loaderStickerForgePromise = (async () => {
-    try {
-      target.style.display = 'block';
-      const forgeModule = await (stickerForgeModulePromise ||= stickerForgeModule());
-      if (!loaderStickerForge) {
-        const loaderLogoSrc = await resolveStickerForgeImage('assets/logo.svg');
-        loaderStickerForge = await forgeModule.createSticker(target, {
-          source: { type: 'image', src: loaderLogoSrc, padding: 0 },
-          outline: { width: 0, color: '#ffffff' },
-          edge: { width: 1.2, strength: 0.45 },
-          shadow: { opacity: 0.3, blur: 18, distance: 12, angle: 42 },
-          peel: { radius: 0.12, stiffness: 0.72, maxAngle: 3.55, residue: true, surfaceShadow: true },
-          sound: { enabled: false, volume: 0 },
-          material: { type: 'original', intensity: 0 },
-          display: { width: 56, height: 56 },
-          quality: 'low',
-          tilt: 0
-        });
-      }
-      if (!loader.isConnected) return false;
-      const canvas = target.querySelector('canvas');
-      if (canvas) canvas.style.opacity = '1';
-      loader.classList.add('is-forge-peeling');
-      await runStickerForgePeelAndFall(loaderStickerForge, {
-        origin: { x: 0.5, y: 0 },
-        target: { x: 0.5, y: 1 }
-      }, {
-        onTween: tween => { loaderStickerForgeTimeline = tween; },
-        onComplete: () => {
-          loaderStickerForge?.destroy();
-          loaderStickerForge = null;
-          loaderStickerForgeTimeline = null;
-        },
-        dropDistance: 1.7,
-        drift: 0.12,
-        spin: Math.PI * 0.7,
-        peelDuration: 0.62,
-        fallDuration: 0.54,
-        fadeTarget: target.querySelector('canvas')
-      });
-      return true;
-    } catch (error) {
-      loaderStickerForgeTimeline?.kill();
-      loaderStickerForgeTimeline = null;
-      loaderStickerForge?.destroy();
-      loaderStickerForge = null;
-      target.style.display = 'none';
-      loader.classList.remove('is-forge-peeling');
-      console.error('[Sticker Forge] Could not prepare the logo peel:', error);
-      return false;
+// Choose the edge nearest the press, with a slight diagonal bias. Measure
+// the two limits on the die cut, not on the corners of the image rectangle.
+function peelAxis(entry) {
+  const uv = entry._pickUv || { x: .62, y: .75 };
+  const u = uv.x - .5, v = uv.y - .5;
+  const a = Math.atan2((v < -.12 ? -1 : 1) * (.36 + Math.abs(v)),
+                       (u < 0 ? -1 : 1) * (.24 + Math.abs(u)));
+  const dx = Math.cos(a), dy = Math.sin(a);
+  const ctx = entry._alphaCtx, w = ctx.canvas.width, h = ctx.canvas.height;
+  const rgba = ctx.getImageData(0,0,w,h).data;
+  let low = Infinity, high = -Infinity;
+  for (let j=0; j<h; j++) {
+    const y = dy*(.5-(j+.5)/h)*entry.S/entry.aspect;
+    for (let i=0; i<w; i++) {
+      if (rgba[4*(w*j+i)+3] < 40) continue;
+      const d = dx*((i+.5)/w-.5)*entry.S + y;
+      low = Math.min(low,d);
+      high = Math.max(high,d);
     }
-  })();
-  return loaderStickerForgePromise;
+  }
+  return { dx, dy, high, span: Math.max(.05, high-low) };
 }
-function runStickerForgePeelAndFall(forge, motion, {
-  onTween = () => {},
-  onPeelComplete = () => {},
-  onComplete = () => {},
-  dropDistance = 1.7,
-  drift = 0.18,
-  spin = Math.PI * 0.7,
-  peelDuration = 0.62,
-  fallDuration = 0.54,
-  positionOverride = null,
-  fadeTarget = null
-} = {}) {
-  forge.reset();
-  const initial = forge.getRenderSnapshot();
-  if (positionOverride) {
-    forge.setRenderSnapshot({
-      ...initial,
-      position: { x: positionOverride.x, y: positionOverride.y },
-      rotation: positionOverride.rotation
-    });
-  }
-  return new Promise(resolve => {
-    const progress = { value: 0 };
-    const peelTween = gsap.to(progress, {
-      value: 1,
-      duration: reducedMotion() ? 0 : peelDuration,
-      ease: 'power2.inOut',
-      onUpdate: () => {
-        forge.setPeelProgress(progress.value, motion);
-        if (positionOverride) {
-          const snapshot = forge.getRenderSnapshot();
-          forge.setRenderSnapshot({
-            ...snapshot,
-            position: { x: positionOverride.x, y: positionOverride.y },
-            rotation: positionOverride.rotation
-          });
-        }
-      },
-      onComplete: () => {
-        onPeelComplete();
-        const snapshot = forge.getRenderSnapshot();
-        const fall = {
-          y: snapshot.position.y,
-          x: snapshot.position.x,
-          spin: snapshot.rotation,
-          scale: 1,
-          opacity: 1
-        };
-        const fallTween = gsap.to(fall, {
-          y: fall.y - dropDistance,
-          x: fall.x + drift,
-          spin: fall.spin + spin,
-          scale: 0.12,
-          opacity: 0,
-          duration: reducedMotion() ? 0 : fallDuration,
-          ease: 'power2.in',
-          onUpdate: () => {
-            forge.setRenderSnapshot({
-              ...snapshot,
-              position: { x: fall.x, y: fall.y },
-              scale: { x: fall.scale, y: fall.scale },
-              rotation: fall.spin
-            });
-            if (fadeTarget) fadeTarget.style.opacity = String(fall.opacity);
-          },
-          onComplete: () => {
-            onComplete();
-            resolve();
-          }
-        });
-        onTween(fallTween);
-      }
-    });
-    onTween(peelTween);
-  });
+
+function smooth01(t) {
+  const k = clamp(t,0,1);
+  return k*k*(3-2*k);
 }
-async function showStickerForge(entry, { allowFall = false, preserveBase = false, quality = null } = {}) {
-  const renderQuality = quality || (allowFall ? 'low' : 'high');
-  ensureStickerForgeLayer();
-  const generation = ++stickerForgeGeneration;
-  stickerForgeFallRoom = allowFall;
-  stickerForgeTimeline?.kill();
-  stickerForgeTimeline = null;
-  stickerForgeHost.style.display = 'block';
-  stickerForgeTarget.style.opacity = '0';
-  stickerForgeTarget.style.display = 'block';
-  positionStickerForge(entry);
-  stickerForgeModulePromise ||= stickerForgeModule();
-  const forge = await stickerForgeModulePromise;
-  stickerForgeEntranceDuration = forge.STICKER_ENTRANCE_DURATION_MS || 720;
-  if (generation !== stickerForgeGeneration) return false;
-  const src = await resolveStickerForgeImage(entry.data.sticker);
-  if (generation !== stickerForgeGeneration) return false;
-  if (!stickerForge) {
-    stickerForge = await forge.createSticker(stickerForgeTarget, {
-      // The pole artwork already includes its own transparent silhouette.
-      // Sticker Forge's default 144px padding changes the visible scale on
-      // the overlay and makes the sticker pop larger when the 3D mesh returns.
-      source: { type: 'image', src, padding: 0 },
-      outline: { width: 0, color: '#ffffff' },
-      edge: { width: 1.2, strength: 0.45 },
-      shadow: { opacity: 0.3, blur: 18, distance: 12, angle: 42 },
-      peel: { radius: 0.12, stiffness: 0.72, maxAngle: 3.55, residue: true, surfaceShadow: true },
-      // Preload Sticker Forge's bundled peel sample while keeping it inaudible
-      // outside an explicit click-to-peel interaction.
-      sound: { enabled: true, volume: 0 },
-      material: { type: 'original', intensity: 0 },
-      display: stickerForgeDisplay || undefined,
-      quality: renderQuality,
-      tilt: 0
-    });
-  } else if (stickerForgeSource !== src) {
-    await stickerForge.setSource({ type: 'image', src, padding: 0 });
+
+// Unwind an arc in the printed sheet. Vertices before the moving crease
+// keep their exact cylindrical coordinates. Beyond the arc a straight
+// tangent preserves paper length, letting its unprinted back roll into view.
+function curlSticker(entry, axis, t) {
+  const {dx,dy,high,span} = axis;
+  const mesh = entry.mesh, geo = mesh.geometry;
+  const { position, uv } = geo.attributes;
+  const R = CFG.poleRadius, r = R + REST_LIFT;
+  const plane = entry.focus && !reducedMotion() ? focusPlane(entry) : null;
+  const pull = Math.min(1, t / .55);
+  const fall = Math.max(0,(t-.55)/.45);
+  const cut = high - span*(.42*pull + .58*pull*pull);
+  const relax = smooth01(fall*1.44);
+  const radius = span*(.104 + .23*relax);
+  const turn = 2.31 - 2.12*relax;
+  const spin = Math.sign(dx)*(.65*fall + .21*fall*fall);
+  const cs = Math.cos(spin), sn = Math.sin(spin);
+  const viewHeight = 2 * (CFG.camZDefault-R) * Math.tan(camera.fov * Math.PI / 360);
+  const drop = (viewHeight*.80 + entry.S/entry.aspect + Math.max(0,entry.y-camera.position.y))*fall*fall;
+  const drift = -dx*span*.57*fall;
+  const height = entry.S/entry.aspect;
+  for (let i=0; i<uv.count; i++) {
+    const x = (uv.getX(i)-.5)*entry.S, y = (uv.getY(i)-.5)*height;
+    const d = Math.max(0, x*dx + y*dy - cut);
+    const angle = Math.min(turn, d/radius);
+    const tail = d - angle*radius;
+    const along = radius*Math.sin(angle) + tail*Math.cos(angle);
+    const z = radius*(1-Math.cos(angle)) + tail*Math.sin(angle) + span*.36*relax;
+    const bx = x + dx*(along-d), by = y + dy*(along-d);
+    const px = bx*cs - by*sn + drift, py = bx*sn + by*cs - drop;
+    // Straighten from cylinder to tangent plane as the last edge lets go.
+    const theta = entry.theta + px/R;
+    const hn = entry.theta + (x-dx*d)/R;
+    const X = r*Math.sin(theta) + z*Math.sin(hn);
+    const Z = r*Math.cos(theta) + z*Math.cos(hn);
+    const fx = (r+z)*Math.sin(entry.theta) + px*Math.cos(entry.theta);
+    const fz = (r+z)*Math.cos(entry.theta) - px*Math.sin(entry.theta);
+    position.setXYZ(i, X+(fx-X)*relax, entry.y + py, Z+(fz-Z)*relax);
+    if (plane) writeLift(position, i, plane, px, py, z);
   }
-  if (generation !== stickerForgeGeneration) return false;
-  stickerForge.setOptions({ quality: renderQuality });
-  stickerForgeSource = src;
-  stickerForgeEntry = entry;
-  positionStickerForge(entry);
-  stickerForgeTarget.style.opacity = preserveBase ? '0' : '1';
-  if (entry.mesh.material.uniforms.stickerOpacity) entry.mesh.material.uniforms.stickerOpacity.value = 1;
-  if (!preserveBase) {
-    entry.mesh.visible = false;
-    if (entry.shMesh) entry.shMesh.visible = false;
-  }
-  return true;
+  position.needsUpdate = true;
+  geo.computeVertexNormals();
+  mesh.material.uniforms.peeling.value = t;
+  mesh.material.uniforms.stickerOpacity.value = 1 - smooth01((fall-.56)/.43);
 }
-let stickerForgeSource = null;
-async function resolveStickerForgeImage(path) {
-  const url = new URL(path, document.baseURI).href;
-  if (location.protocol !== 'file:') return url;
-  if (stickerForgeImageCache.has(url)) return stickerForgeImageCache.get(url);
-  const dataUrlPromise = new Promise((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => {
-      try {
-        const scale = Math.min(1, 1024 / Math.max(image.naturalWidth, image.naturalHeight));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-        canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-        canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/png'));
-      } catch (error) { reject(error); }
-    };
-    image.onerror = () => reject(new Error(`Could not load sticker image: ${path}`));
-    image.src = url;
-  });
-  stickerForgeImageCache.set(url, dataUrlPromise);
-  while (stickerForgeImageCache.size > 3) {
-    stickerForgeImageCache.delete(stickerForgeImageCache.keys().next().value);
-  }
-  try { return await dataUrlPromise; }
-  catch (error) { stickerForgeImageCache.delete(url); throw error; }
-}
-function hideStickerForge(entry = stickerForgeEntry, keepOriginalHidden = false) {
-  ++stickerForgeGeneration;
-  stickerForgeTimeline?.kill();
-  stickerForgeTimeline = null;
-  stickerForgeScaleTween?.kill();
-  stickerForgeScaleTween = null;
-  if (stickerForge) stickerForge.reset();
-  if (stickerForgeTarget) {
-    stickerForgeTarget.style.opacity = '1';
-    stickerForgeTarget.style.display = 'none';
-  }
-  if (stickerForgeHost) stickerForgeHost.style.display = 'none';
-  stickerForgeFallOffset = null;
-  stickerForgeHoverScale = 1;
-  // Keep the last explicitly selected quality while hidden. Switching back to
-  // high quality here needlessly rebuilds the shadow map after every hover.
-  stickerForgeFallRoom = false;
-  if (entry && !keepOriginalHidden) {
-    if (entry.mesh.material.uniforms.stickerOpacity) entry.mesh.material.uniforms.stickerOpacity.value = 1;
-    entry.mesh.visible = true;
-    if (entry.shMesh) entry.shMesh.visible = true;
-  }
-  if (!keepOriginalHidden) stickerForgeEntry = null;
-}
-async function animateHoverFocus(entry) {
-  if (!entry || entry.detached || !entry.mesh.visible) return;
-  let ready = false;
-  // Hide the cylinder sticker for the entire Forge entrance. It is restored
-  // only during the short cross-fade back after the motion has completed.
-  try { ready = await showStickerForge(entry, { quality: 'low' }); }
-  catch (error) {
-    if (peeledStickerForDetail === entry) return;
-    console.error('[Sticker Forge] Could not prepare hover animation:', error);
-    hideStickerForge(entry);
-    return;
-  }
-  if (peeledStickerForDetail === entry) return;
-  if (!ready || focusedSticker !== entry || (hoverFocusTarget !== entry && focusedPointer !== null)) {
-    hideStickerForge(entry);
-    return;
-  }
-  stickerForge.reset();
-  // Sticker Forge's entrance shader starts at 60% scale. Compensate on the
-  // transparent overlay so the first visible frame matches the cylinder
-  // sticker, then ease the compensation away with the entrance.
-  stickerForgeHoverScale = 1 / 0.6;
-  positionStickerForge(entry, false);
-  stickerForgeTarget.style.opacity = '1';
-  // The hover state only borrows Sticker Forge's final spring/laser entrance;
-  // it does not run the peel and reattach sequence.
-  stickerForge.reappear();
-  const scaleCompensation = { value: stickerForgeHoverScale };
-  stickerForgeScaleTween?.kill();
-  stickerForgeScaleTween = gsap.to(scaleCompensation, {
-    value: 1,
-    duration: reducedMotion() ? 0 : stickerForgeEntranceDuration / 1000,
-    ease: 'power2.out',
-    overwrite: 'auto',
-    onUpdate: () => {
-      stickerForgeHoverScale = scaleCompensation.value;
-      positionStickerForge(entry, false, false);
-    },
-    onComplete: () => {
-      stickerForgeHoverScale = 1;
-      positionStickerForge(entry, false);
-      stickerForgeScaleTween = null;
-    }
-  });
-  gsap.delayedCall(reducedMotion() ? 0 : stickerForgeEntranceDuration / 1000 + 0.08, () => {
-    if (focusedSticker === entry && stickerForgeEntry === entry) blendStickerForgeBack(entry);
-  });
-}
-function blendStickerForgeBack(entry) {
-  if (!stickerForgeTarget) {
-    hideStickerForge(entry);
-    return;
-  }
-  const blend = { value: 0 };
-  entry.mesh.visible = true;
-  stickerForgeTimeline = gsap.to(blend, {
-    value: 1,
-    duration: reducedMotion() ? 0 : 0.18,
-    ease: 'power1.out',
-    onUpdate: () => {
-      stickerForgeTarget.style.opacity = String(1 - blend.value);
-    },
-    onComplete: () => {
-      if (entry.shMesh) entry.shMesh.visible = true;
-      hideStickerForge(entry);
-    }
-  });
-}
-async function animateStickerPeelToDetail(entry) {
-  let clickPeelAudio = beginStickerForgeClickSound();
+
+function animateStickerPeelToDetail(entry) {
   peeledStickerForDetail = entry;
+  featureSticker(entry);
+  clearHover();
+  stopCameraMotion();
+  if (reducedMotion()) return openPeeledDetail(entry);
   clearTimeout(peelDetailOpenTimer);
-  peelDetailOpenTimer = setTimeout(() => openPeeledDetail(entry), 2800);
-  let ready = false;
-  try { ready = await showStickerForge(entry, { allowFall: true }); }
-  catch (error) {
-    console.error('[Sticker Forge] Could not prepare peel animation:', error);
-    hideStickerForge(entry);
-    openPeeledDetail(entry);
-    return;
-  }
-  if (!ready) {
-    if (peeledStickerForDetail === entry) openPeeledDetail(entry);
-    return;
-  }
-  // On first touch there may not be a Forge instance until this point.
-  if (!clickPeelAudio) clickPeelAudio = beginStickerForgeClickSound();
-  runStickerForgePeelAndFall(stickerForge, stickerForgeMotion(entry), {
-    onTween: tween => { stickerForgeTimeline = tween; },
-    onPeelComplete: () => finishStickerForgeClickSound(clickPeelAudio),
-    onComplete: () => openPeeledDetail(entry),
-    dropDistance: Math.max(1.7, entry.S * 0.9),
-    fadeTarget: stickerForgeTarget,
-    positionOverride: stickerForgeFallOffset
+  peelDetailOpenTimer = setTimeout(() => openPeeledDetail(entry), 1550);
+  const progress = { value: 0 };
+  const axis = peelAxis(entry);
+  entry.mesh.frustumCulled = false;
+  entry.mesh.material.depthWrite = true; // hide the print beneath its own fold
+  let grain = -1, audio = false;
+  try { audio = !!ensurePeelAudio(); } catch { /* muted browser */ }
+  peelTween = gsap.to(progress, {
+    value: 1, duration: .94, ease: 'none',
+    onUpdate() {
+      const t = progress.value;
+      curlSticker(entry, axis, t);
+      const beat = Math.min(10, Math.floor(t / .055));
+      if (audio && beat !== grain) {
+        grain = beat;
+        try { emitPeelGrain(60 + 190*t, t/.55, beat===10); } catch { audio = false; }
+      }
+    },
+    onComplete: () => openPeeledDetail(entry)
   });
 }
+
 function openPeeledDetail(entry) {
-  if (peeledStickerForDetail !== entry) return;
+  if (peeledStickerForDetail !== entry || !entry.mesh.visible) return;
   clearTimeout(peelDetailOpenTimer);
   peelDetailOpenTimer = null;
-  hideStickerForge(entry, true);
+  peelTween?.kill();
+  peelTween = null;
   entry.mesh.visible = false;
-  if (entry.shMesh) entry.shMesh.visible = false;
-  // Commit the hidden sticker to the room canvas before openModal pauses the
-  // room; otherwise the last rendered frame can retain the attached sticker.
   renderOnce();
   modalApi.open(entry.data);
 }
+
 function restorePeeledSticker() {
   const entry = peeledStickerForDetail;
   if (!entry) return;
   clearTimeout(peelDetailOpenTimer);
   peelDetailOpenTimer = null;
+  peelTween?.kill();
+  peelTween = null;
   peeledStickerForDetail = null;
-  hideStickerForge(entry);
-  entry.peel = 0;
-  entry.peelTension = 0;
-  entry._targetPeel = 0;
-  entry.peelEdge = null;
-  entry.lift = REST_LIFT + 0.08;
+  entry.mesh.renderOrder = entry.baseRenderOrder;
+  if (foregroundSticker === entry) foregroundSticker = null;
+  entry.mesh.material.depthWrite = false;
+  entry.mesh.frustumCulled = true;
+  const uniforms = entry.mesh.material.uniforms;
+  uniforms.focus.value = entry.focusPhase = entry.focus = 0;
+  uniforms.peeling.value = 0;
+  uniforms.stickerOpacity.value = 1;
+  uniforms.appear.value = entry.appear = reducedMotion() ? 1 : 0;
+  entry._appearAt = performance.now();
   rebuild(entry);
-  gsap.to(entry, {
-    lift: REST_LIFT,
-    duration: reducedMotion() ? 0 : 0.32,
-    ease: 'bounce.out',
-    overwrite: 'auto',
-    onUpdate: () => rebuild(entry)
-  });
+  entry.mesh.visible = true;
 }
-function cancelHoverFocus() {
-  clearTimeout(hoverFocusTimer);
-  hoverFocusTimer = null;
-  hoverFocusTarget = null;
-}
-function clearFocusedSticker() {
-  const previous = focusedSticker;
-  focusedSticker = null;
-  focusedPointer = null;
-  if (tagEl) tagEl.classList.remove('anchored');
-  if (previous) {
-    if (stickerForgeEntry === previous && peeledStickerForDetail !== previous) hideStickerForge(previous);
-    gsap.killTweensOf(previous, 'peel,peelTension,lift');
-    previous.peel = 0;
-    previous.peelTension = 0;
-    previous.peelEdge = null;
-    rebuild(previous);
-    setFocusedStickerLift(previous, false);
-    window.dispatchEvent(new CustomEvent('room:stickerblur', {
-      detail: { id: previous.data.id, kind: previous.data.kind || 'project' }
-    }));
-  }
-}
-function setFocusedStickerLift(entry, lifted) {
-  if (!entry || entry.detached || dragging === entry) return;
-  // The last focused/dragged sticker keeps the one shared foreground slot.
-  // Depth testing must remain enabled: the pole then hides the sticker as it
-  // rotates to the back, while renderOrder still places it above other
-  // transparent stickers on the visible face.
-  if (lifted) promoteSticker(entry);
-  gsap.killTweensOf(entry, 'lift');
-  gsap.to(entry, {
-    lift: lifted || foregroundSticker === entry ? FOCUS_LIFT : REST_LIFT,
-    duration: reducedMotion() ? 0 : (lifted ? 0.26 : 0.2),
-    ease: lifted ? 'power3.out' : 'power2.out',
-    overwrite: 'auto',
-    onUpdate: () => rebuild(entry),
-  });
-}
-
 function promoteSticker(entry) {
   if (!entry) return;
   if (foregroundSticker && foregroundSticker !== entry) {
     const previous = foregroundSticker;
     previous.mesh.renderOrder = previous.baseRenderOrder;
-    previous.mesh.material.depthTest = true;
-    gsap.killTweensOf(previous, 'lift');
-    gsap.to(previous, {
-      lift: REST_LIFT,
-      duration: reducedMotion() ? 0 : 0.18,
-      ease: 'power2.out',
-      overwrite: 'auto',
-      onUpdate: () => rebuild(previous),
-    });
   }
   foregroundSticker = entry;
   entry.mesh.renderOrder = 10000;
   entry.mesh.material.depthTest = true;
 }
-const _tagSurface = { pos: new THREE.Vector3(), normal: new THREE.Vector3() };
-const _tagProjected = new THREE.Vector3();
-function updateFocusedTag() {
-  if (!focusedSticker || !tagEl) return;
-  getPoleSurface(focusedSticker.theta, focusedSticker.y, _tagSurface, focusedSticker.lift + 0.04);
-  _tagProjected.copy(_tagSurface.pos).project(camera);
-  showTag(
-    focusedSticker.data.name,
-    (_tagProjected.x * 0.5 + 0.5) * container.clientWidth,
-    (-_tagProjected.y * 0.5 + 0.5) * container.clientHeight
-  );
-}
-function showTag(text, x, y) {
-  tagEl.textContent = text;
-  tagEl.style.left = x + 'px';
-  tagEl.style.top  = y + 'px';
-  tagEl.classList.add('visible');
-}
-function hideTag() { if (tagEl) tagEl.classList.remove('visible'); }
-
 /* ============ PROJECT NAVIGATION ============ */
 // This only moves the camera. Sticker placement, peeling, reflection, sound
 // and empty-space drag inertia all remain independent from navigation focus.
 export function focusProject(id) {
-  if (!interactionsReady) return false;
-  if (dragging || rotating) return false;
+  if (isPoleBusy()) return false;
   const target = stickers.find(s => s.data.id === id && s.data.kind !== 'illustration-ip');
   if (!target) return false;
-  stopHint();
-  cancelHoverFocus();
-  clearFocusedSticker();
-  hideTag();
-  focusedSticker = target;
-  setFocusedStickerLift(target, true);
-  window.dispatchEvent(new CustomEvent('room:stickerfocus', {
-    detail: { id: target.data.id, kind: target.data.kind || 'project', sticker: target.data }
-  }));
-  const safe = safeViewYRange();
-  tweenCameraAngle(target.theta, 560);
-  tweenViewY(clamp(target.y, -safe, safe), 560);
-  gsap.delayedCall(reducedMotion() ? 0 : 0.58, () => {
-    if (focusedSticker === target && !dragging) animateHoverFocus(target);
-  });
+  clearHover();
+  promoteSticker(target);
+  tweenCameraAngle(target.theta - narrowYaw, 560);
+  tweenViewY(target.y, 560);
   return true;
 }
 
-/* ============ LOOP ============ */
-function onResize() {
+// Pause just the camera and temporarily replace the visible project meshes
+// with the same images on the index. IP artwork fades with the scenery.
+export function captureIndexPose(allowedIds) {
+  if (!interactionsReady || dragging || rotating || peeledStickerForDetail) return null;
+  container.style.cursor = '';
+  stopCameraMotion();
+  pause();
+  baseCam();
+  camera.updateMatrixWorld();
+  const frames = new Map(), hidden = [];
   const w = container.clientWidth, h = container.clientHeight;
-  camera.aspect = w / h; camera.updateProjectionMatrix();
-  renderer.setSize(w, h);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, ROOM_PIXEL_RATIO_CAP));
-  if (stickerForgeEntry) positionStickerForge(stickerForgeEntry);
+  let nearest, bestDistance = Infinity;
+  for (const entry of stickers) {
+    if ((allowedIds && !allowedIds.has(entry.data.id)) || entry.data.kind === 'illustration-ip' || !entry.mesh.visible) continue;
+    if (Math.abs(shortestAngleDelta(entry.theta, cameraAngle + narrowYaw)) > 1.12) continue;
+    const n = STICKER_GRID;
+    const project = (u,v) => {
+      const p = new THREE.Vector3().fromBufferAttribute(entry.mesh.geometry.attributes.position, v*(n+1)+u).project(camera);
+      return {x:(1+p.x)*w/2, y:(1-p.y)*h/2};
+    };
+    const center = project(n/2,n/2), left = project(0,n/2), right = project(n,n/2);
+    const top = project(n/2,0), base = project(n/2,n);
+    if (base.y < 0 || top.y > h || left.x > w || right.x < 0) continue;
+    const distance = Math.hypot(center.x - w/2, center.y - h/2);
+    if (distance < bestDistance) {
+      nearest = entry.data.id;
+      bestDistance = distance;
+    }
+    frames.set(entry.data.id, {
+      ...center, width: Math.max(1,right.x-left.x), height: Math.max(1,base.y-top.y)
+    });
+    entry.mesh.visible = false;
+    hidden.push(entry.mesh);
+  }
+  renderOnce();
+  return { frames, nearest, restore() {
+    for (const mesh of hidden) mesh.visible = true;
+    renderOnce();
+  }};
 }
-function renderOnce() { if (renderer && scene && camera) renderer.render(scene, camera); }
+// Prevent sticker picking during reveal, but not the next scroll gesture.
+export function isPoleBusy() { return !!(dragging || rotating || peeledStickerForDetail || !revealed); }
+
+/* ============ LOOP ============ */
+// Resize the drawing buffer only once; setSize + setPixelRatio clears it twice.
+// CSS sizes the canvas itself. Keep the live pose, including partial scrolls.
+function sizeRoomBuffer(w, h) {
+  const ratio = Math.min(window.devicePixelRatio || 1, ROOM_PIXEL_RATIO_CAP);
+  renderer.setDrawingBufferSize(w, h, ratio);
+}
+function onResize() {
+  if (container.classList?.contains('is-print')) return;
+  const w = container.clientWidth, h = container.clientHeight;
+  if (!w || !h) return;
+  clearHover();
+  framePole(w, h);
+  sizeRoomBuffer(w, h);
+  if (isPaused) {baseCam(); renderOnce();}
+}
+function renderOnce() {
+  if (!renderer || !scene || !camera) return;
+  renderer.render(scene, camera);
+  // renderer.render has now updated the camera matrices for this frame.
+  syncBeam();
+}
 function animate() {
   if (isPaused) return;
-  requestAnimationFrame(animate);
+  renderFrame = requestAnimationFrame(animate);
 
   // One shared time uniform drives every laminate highlight. Pausing the
   // room also pauses the sheen; reduced-motion keeps it view-dependent only.
-  stickerTimeUniform.value = reducedMotion() ? 0 : performance.now() * 0.001;
+  const now = performance.now();
+  stickerTimeUniform.value = reducedMotion() ? 0 : now * 0.001;
+  stepPan(now);
 
-  syncFlatToView();
-  stepHint();
   stepAppears();
   stepDragFollow();
+  syncFeature(now);
+  stepFocus(now);
+  updateLight(now);
   baseCam();
-  updateFocusedTag();
-  renderer.render(scene, camera);
+  renderOnce();
 }
-export function pause()  { isPaused = true; }
+export function pause() {
+  isPaused = true;
+  if (renderFrame != null) cancelAnimationFrame(renderFrame);
+  renderFrame = null;
+  panTarget = null;
+  clearHover();
+}
 export function resume() {
   if (!isPaused) return;
   isPaused = false;
@@ -2223,12 +1397,11 @@ export function resume() {
 
 /* ============ STORAGE / UTILS ============ */
 function savePos(id, theta, y) {
-  try { localStorage.setItem('skP8_' + id, JSON.stringify({ theta, y })); } catch (e) {}
+  try { localStorage.setItem('skP10_' + id, JSON.stringify({ theta, y })); } catch (e) {}
 }
 function loadPos(id) {
-  // v8 resets the initial sticker arrangement once while retaining
-  // free drag positions saved after this update.
-  try { const r = localStorage.getItem('skP8_' + id); return r ? JSON.parse(r) : null; } catch (e) { return null; }
+  // Keep positions on the old ten-project pole saved separately.
+  try { const r = localStorage.getItem('skP10_' + id); return r ? JSON.parse(r) : null; } catch (e) { return null; }
 }
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 function shortestAngleDelta(target, start) {
@@ -2245,81 +1418,46 @@ function stepDragFollow() {
   const follow = dragging._touch ? 0.34 : 0.24;
   const dTheta = shortestAngleDelta(dragging._targetTheta, dragging.theta);
   const dY = dragging._targetY - dragging.y;
-  const peelGoal = dragging._targetPeel == null ? dragging.peel : dragging._targetPeel;
-  const dPeel = peelGoal - dragging.peel;
-  const targetLift = REST_LIFT;
-  const dLift = targetLift - dragging.lift;
-  if (Math.abs(dTheta) < 0.0002 && Math.abs(dY) < 0.002
-      && Math.abs(dPeel) < 0.002 && Math.abs(dLift) < 0.001) return;
+  if (Math.abs(dTheta) < .0002 && Math.abs(dY) < .002) return;
   dragging.theta += dTheta * follow;
   dragging.y += dY * follow;
-  dragging.peel += dPeel * (dragging._touch ? 0.30 : 0.23);
-  dragging.lift += dLift * 0.20;
-  if (dragging.detached) updateFlatPose(dragging);
-  else rebuild(dragging);
+  rebuild(dragging);
 }
-/* ============ INTRO REVEAL（森林揭幕） ============ */
-// 全部纹理就绪（manager 空闲）且贴纸已建好后触发一次：
-// DOM 遮罩淡出（index.html 的 onReady），场景内相机环绕归位、
-// 树影光斑渐亮、贴纸逐个「啪」上电线杆。
+
+/* ============ INTRO REVEAL ============ */
 function maybeReveal() {
-  if (revealed || mgrBusy || !stickersAdded || !stickerDataReady || !scene) return;
-  // onReadyCb 只通知页面「资源就绪」；何时揭幕由页面（loader 节奏）决定，
-  // 页面再调 playReveal() 同步播放场景动画。没有回调则立即揭幕。
-  if (onReadyCb) { onReadyCb(); return; }
-  revealed = true;
-  startReveal();
-}
-export function playReveal() {
-  if (revealed) return;
-  revealed = true;
-  startReveal();
-}
-function startReveal() {
-  interactionsReady = false;
-  resume(); // 渲染循环在白屏期间是暂停的，揭幕时恢复
+  if (readySent || mgrBusy || !stickersAdded || !stickerDataReady || !scene) return;
+  readySent = true;
   if (onReadyCb) onReadyCb();
-  if (_revealPose) {
-    const safe = safeViewYRange();
-    tweenCameraAngle(_revealPose.angle, 1350);
-    tweenViewY(clamp(_revealPose.y, -safe, safe), 1350);
-  }
-  // 树影光斑像阳光一样渐亮；GSAP 统一 easing 与中断覆盖。
-  const t0 = performance.now();
-  const FROM = 0.2, TO = 1.7;
-  gsap.fromTo(poleMat.userData.goboIntensity,
-    { value: FROM },
-    { value: TO, duration: reducedMotion() ? 0 : 1.4,
-      ease: 'power3.out', overwrite: 'auto' });
-  // 贴纸错峰弹出
-  stickers.forEach((s, i) => {
-    if (s.appear >= 1) return;
-    s._appearAt = t0 + 180 + i * 42;
+  else playReveal();
+}
+
+export function playReveal(instant=false) {
+  if (revealed && (!instant || interactionsReady)) { resume(); return; }
+  revealed = true;
+  instant = instant || reducedMotion();
+  interactionsReady = instant;
+  entranceAt = instant ? null : performance.now();
+  entranceYaw = instant ? 0 : -.68;
+  const order = [...stickers].sort((a,b)=>b.y-a.y);
+  order.forEach((s,i) => {
+    s._appearAt = instant ? null : entranceAt + 320 + i*76;
+    s.mesh.material.uniforms.appear.value = s.appear = instant ? 1 : 0;
   });
-  // Enable pointer gestures only after the final staggered sticker entrance
-  // has completed, so a first click cannot race the reveal/hover animations.
-  const lastStickerDelay = 180 + Math.max(0, stickers.length - 1) * 42;
-  setTimeout(() => {
-    if (revealed) interactionsReady = true;
-  }, reducedMotion() ? 0 : lastStickerDelay + 460);
+  resume();
 }
-function backOut(k) {
-  const c1 = 1.70158, c3 = c1 + 1;
-  return 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2);
-}
+
 function stepAppears() {
   if (!revealed) return;
   const now = performance.now();
-  let any = false;
+  if (entranceAt !== null) {
+    const elapsed = now - entranceAt;
+    entranceYaw = -.68 * (1-smooth01(elapsed/1090));
+    if (elapsed>=1200) { interactionsReady=true; entranceAt=null; entranceYaw=0; }
+  }
   for (const s of stickers) {
     if (s._appearAt == null || s.appear >= 1) continue;
-    any = true;
-    const k = (now - s._appearAt) / 420;
-    if (k < 0) continue;
-    const v = k >= 1 ? 1 : backOut(k);
-    s.appear = Math.min(1.12, Math.max(0, v));
-    if (s.mesh.material.uniforms.appear) s.mesh.material.uniforms.appear.value = s.appear;
-    if (s.shMesh && s.shMesh.material.uniforms.appear) s.shMesh.material.uniforms.appear.value = Math.min(1, s.appear);
-    if (k >= 1) { s.appear = 1; s.mesh.material.uniforms.appear.value = 1; if (s.shMesh) s.shMesh.material.uniforms.appear.value = 1; }
+    s.mesh.material.uniforms.appear.value = s.appear = clamp((now - s._appearAt) / 340, 0, 1);
+    if (s.appear>=1) s._appearAt=null;
   }
 }

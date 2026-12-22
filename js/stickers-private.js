@@ -5,6 +5,10 @@
 STICKERS_DATA.push(
   {
     id: 'sixteen',
+    feature: {
+      subtitle: '小红书健康打卡体验',
+      description: '重新设计打卡日历和 AI 引导，让用户知道今天要做什么。完成后，用一张贴纸记录进度，回顾自己的坚持。',
+    },
     category: 'portfolio',
     surface: 'wall',
     name: 'AI 健康打卡APP',
@@ -50,6 +54,10 @@ STICKERS_DATA.push(
   },
   {
     id: 'nova-chat',
+    feature: {
+      subtitle: '面向运营的风险排查助手',
+      description: '运营人员可以在同一段对话里发起搜索巡检、查看风险判断，再把分析结果整理成报告，减少跨平台切换。',
+    },
     category: 'portfolio',
     surface: 'wall',
     name: '小红书风险感知平台',

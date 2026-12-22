@@ -1,10 +1,14 @@
-@import url('https://fonts.loli.net/css2?family=Inter:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=Space+Grotesk:wght@400;500;600;700&display=swap');
-@import url('https://fonts.loli.net/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap');
-@import url('https://fonts.loli.net/css2?family=Noto+Serif+SC:wght@400;500;600;700&display=swap');
-
+/* The requested face is resolved locally, with system CJK fallback. */
+@font-face {
+  font-family: "FZJunHeiS-B-GB";
+  src: local("FZJunHeiS-B-GB"), local("FZJunHeiS-B");
+  font-weight: 100 900;
+  font-display: swap;
+}
 :root {
   --white:   #ffffff;
   --off:     #fafaf8;
+  --lamp-white: 255 247 230;
   --ink:     #1a1814;
   --ink-2:   #4a4640;
   --ink-3:   #9a9590;
@@ -17,8 +21,13 @@
   --cat-studio:    #8a7248;
   --cat-illus:     #8a4ab4;
 
-  --font: 'Inter','Noto Sans SC','PingFang SC',sans-serif;
-  --font-d: 'Space Grotesk','Noto Sans SC',sans-serif;
+  --font: 'FZJunHeiS-B-GB', 'PingFang SC', -apple-system, BlinkMacSystemFont, system-ui, 'Microsoft YaHei', sans-serif;
+  --font-d: var(--font);
+  /* One CSS pixel of progress between the 402 and 1280 artboards.
+     Keep the units as lengths so no CSS length/length division is needed. */
+  --fluid-unit: clamp(0px, (100vw - 402px) / 878, 1px);
+  --short-unit: clamp(0px, (600px - 100dvh) / 220, 1px);
+  --header-left: max(16px + 16 * var(--fluid-unit), env(safe-area-inset-left, 0px));
 
   --nav-h: 0px; /* no nav bar */
   --r: 12px;
@@ -27,6 +36,7 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html {
   -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
   /* Lock the page from any touch panning — the 3D canvas handles its own
      gestures, and letting the page scroll/bounce vertically while dragging
      a sticker pulls the viewport with it on mobile. */
@@ -37,7 +47,7 @@ html {
 }
 body {
   font-family: var(--font);
-  background: var(--white);
+  background: #000;
   color: var(--ink);
   height: 100%;
   overflow: hidden;
@@ -52,19 +62,71 @@ body {
   overscroll-behavior: contain;
 }
 
+/* One overhead light. The shaft and the soft pool can be exposed
+   independently on paper, on the metal material and in the gallery. */
+.stage-beam {
+  position: absolute;
+  left: var(--beam-x,50%);
+  top: var(--beam-y,50%);
+  width: var(--beam-size,340px);
+  height: var(--beam-size,340px);
+  transform: translate(-50%,-50%);
+  pointer-events: none;
+  user-select: none;
+}
+.stage-beam::before, .stage-beam::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+.stage-beam::before {
+  width: 128%;
+  height: max(155%, 95dvh);
+  left: -14%;
+  bottom: 42%;
+  transform-origin: 50% 100%;
+  transform: rotate(-21deg);
+  opacity: var(--shaft,.17);
+  background: conic-gradient(at 50% 0,
+    transparent 155deg, rgb(var(--lamp-white) / .08) 160deg,
+    rgb(var(--lamp-white) / .46) 165deg, rgb(var(--lamp-white) / .70) 168deg,
+    rgb(var(--lamp-white) / .90) 176deg, rgb(var(--lamp-white) / .83) 182deg,
+    rgb(var(--lamp-white) / .69) 190deg, rgb(var(--lamp-white) / .30) 196deg,
+    transparent 204deg);
+  /* On tall screens the physical shaft is longer than the diameter of
+     the spot. Feather both sides before the cone can hit the paint box. */
+  --shaft-fade:linear-gradient(transparent,#000 21%,#000 65%,transparent),
+    linear-gradient(90deg,transparent,#000 27%,#000 73%,transparent);
+  -webkit-mask-image:var(--shaft-fade);
+  -webkit-mask-composite:source-in;
+  mask-image:var(--shaft-fade);
+  mask-composite:intersect;
+}
+.stage-beam::after {
+  inset: 0;
+  transform: rotate(-20deg) scaleX(.9);
+  opacity: var(--pool,.5);
+  background: radial-gradient(ellipse closest-side,
+    rgb(255 253 245 / .99), rgb(var(--lamp-white) / .92) 21%,
+    rgb(var(--lamp-white) / .80) 46%, rgb(var(--lamp-white) / .66) 60%,
+    rgb(var(--lamp-white) / .48) 68%, rgb(var(--lamp-white) / .15) 79%,
+    rgb(var(--lamp-white) / .04) 89%, transparent);
+}
+
 /* ─── FIXED UI SHELL ─── */
 
 /* ─── TOP NAVIGATION BAR ─── */
 .ui-topbar {
   position: fixed;
   top: 0; left: 0; right: 0;
-  height: 72px;
+  height: calc(76px - 20 * var(--short-unit) + env(safe-area-inset-top, 0px));
+  padding: env(safe-area-inset-top, 0px) 0 0 var(--header-left);
+  color: white;
   z-index: 950;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 24px;
-  transition: opacity 0.25s ease;
+  gap: clamp(8px, 8px + (100vw - 320px) * 16 / 82, 24px);
+  transition: opacity .25s ease, color .2s ease;
 }
 .ui-topbar.with-blur::before {
   content: '';
@@ -79,56 +141,49 @@ body {
   z-index: -1;
 }
 
-/* Logo — nested in top bar */
-.ui-logo {
+/* These three marks are the vector artwork from the header. */
+.ui-topbar.on-paper { color: #000; }
+.ui-logo, .ui-tab {
   position: relative;
-  z-index: 900;
-  font-family: var(--font-d);
-  font-size: 20px; font-weight: 700;
-  color: var(--ink);
-  text-decoration: none;
-  letter-spacing: -0.5px;
-  width: 32px; height: 32px;
-  display: flex; align-items: center; justify-content: center;
-  transition: transform 0.18s ease, opacity 0.18s ease;
-  padding: 0; border: 0; background: transparent; cursor: pointer;
-}
-.ui-logo:hover { transform: scale(1.06); }
-.ui-logo span  { color: var(--accent); }
-.ui-logo img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  pointer-events: none;       /* clicks reach the parent anchor */
-  -webkit-user-drag: none;
-}
-
-/* Tabs switcher — nested in top bar */
-.ui-tabs {
-  position: relative;
-  z-index: 900;
-  display: flex;
-  align-items: center;
-  gap: 24px;
-}
-
-.ui-tab {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-family: var(--font);
-  font-size: 13px; font-weight: 600;
-  color: #000000;
-  opacity: 0.65;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
   cursor: pointer;
-  text-decoration: none;
-  transition: color 0.25s ease, opacity 0.25s ease;
-  letter-spacing: 0.2px;
   user-select: none;
+  transition: opacity .15s ease;
 }
-.ui-tab:hover  { opacity: 0.9; }
-.ui-tab.active { color: var(--accent); opacity: 1; font-weight: 700; }
-
+.ui-topbar svg { display: block; pointer-events: none; }
+.ui-logo::before { content: ''; position: absolute; inset: 0 -8px; }
+.ui-tabs {
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 10px + (100vw - 320px) * 10 / 82, 32px);
+}
+.ui-tabs svg {
+  height: clamp(13.5px, 13.5px + (100vw - 320px) * 2.5 / 82, 16px);
+  width: auto;
+}
+/* The dark surfaces use brightness alone. The paper surface uses ink
+   and the same blue as the CV's organisation names. */
+.ui-topbar:not(.on-paper) :is(.ui-logo,.ui-tab) { opacity: .56; }
+.ui-topbar.on-cover:not(.on-paper) .ui-logo,
+.ui-topbar:not(.on-cover,.on-paper) .ui-tab.active { opacity: 1; }
+.ui-topbar.on-paper .ui-tab.active { color: var(--accent); }
+.ui-topbar.on-cover:not(.on-paper) { gap: 24px; }
+.on-cover:not(.on-paper) .ui-tabs { gap: 32px; }
+.on-cover:not(.on-paper) .ui-tab svg { height: 16px; }
+.ui-topbar :is(a,button):focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+@media (hover: hover) {
+  .ui-topbar:not(.on-paper) :is(.ui-logo,.ui-tab):hover { opacity: .82; }
+  .ui-topbar.on-cover:not(.on-paper) .ui-logo:hover,
+  .ui-topbar:not(.on-cover,.on-paper) .ui-tab.active:hover { opacity: 1; }
+  .ui-topbar.on-paper :is(.ui-logo,.ui-tab:not(.active)):hover { opacity: .72; }
+}
 /* Transparent character motions are CSS-only and never intercept navigation. */
 .site-effect-layer { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 2000; }
 .site-effect-img { position: fixed; display: block; height: auto; max-width: none; user-select: none; -webkit-user-drag: none; filter: drop-shadow(0 14px 18px rgba(0,0,0,.12)); will-change: transform, opacity; }
@@ -231,8 +286,11 @@ body {
 .modal-overlay.open { opacity: 1; visibility: visible; }
 .modal-overlay.is-preparing .modal-box,
 .modal-overlay.is-loading .modal-box { visibility: hidden; }
+.modal-overlay.is-preparing, .modal-overlay.is-loading { overflow: hidden; }
 .detail-loading {
   position: fixed;
+  background: #000;
+  transition: opacity .19s ease;
   z-index: 2;
   inset: 0;
   display: grid;
@@ -240,11 +298,9 @@ body {
   pointer-events: none;
 }
 .detail-loading[hidden] { display: none !important; }
-.detail-loading img {
-  display: block;
-  width: clamp(90px, 12.8vw, 141px);
-  height: auto;
-  object-fit: contain;
+.detail-loading.is-exiting { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .detail-loading { transition: none; }
 }
 body.modal-open.modal-preparing .modal-close-btn,
 body.modal-open.modal-loading .modal-close-btn {
@@ -517,8 +573,7 @@ body.modal-open .modal-close-btn { opacity: 1; pointer-events: auto; }
   width: 100%;
   height: auto;
   margin: 0;
-  border-radius: clamp(14px, 1.6vw, 22px);
-  corner-shape: squircle;
+  border-radius: 4px;
   cursor: zoom-in;
 }
 .dp-long-item { margin: 0; }
@@ -543,7 +598,6 @@ body.modal-open .modal-close-btn { opacity: 1; pointer-events: auto; }
 }
 .dp-long-item figcaption span { display: block; }
 @media (max-width: 720px) {
-  .dp-long img { border-radius: clamp(8px, 2.4vw, 11px); }
   .dp-long-item figcaption {
     margin-top: 18px;
     font-size: 12px;
@@ -586,11 +640,7 @@ body.modal-open .modal-close-btn { opacity: 1; pointer-events: auto; }
 /* ── Hide floating UI while detail page is open ── */
 body.modal-open .ui-topbar,
 body.modal-open .ui-pill,
-body.modal-open .ui-dropdown,
-body.modal-open .drag-hint,
-body.modal-open .sticker-tag,
-body.modal-open .project-progress,
-body.modal-open .project-card {
+body.modal-open .ui-dropdown {
   opacity: 0 !important;
   pointer-events: none !important;
   transition: opacity 0.25s ease;
@@ -625,8 +675,14 @@ body.modal-open .room-canvas {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 5vh 5vw;
-  background: rgba(18,17,16,.88);
+  --edge: max(12px, env(safe-area-inset-top), env(safe-area-inset-bottom));
+  padding: calc(var(--edge) + 52px) max(12px, 3vw);
+  overflow: hidden;
+  background: rgb(0 0 0 / .92);
+  touch-action: none;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
   opacity: 0;
   visibility: hidden;
   transition: opacity .18s ease, visibility .18s ease;
@@ -634,16 +690,43 @@ body.modal-open .room-canvas {
 }
 .image-lightbox.open { opacity: 1; visibility: visible; }
 .image-lightbox img {
+  border-radius: 4px;
   max-width: 100%; max-height: 100%;
   width: auto; height: auto; object-fit: contain;
   box-shadow: 0 18px 64px rgba(0,0,0,.28);
-  cursor: default;
+  cursor: zoom-in;
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
 }
-.image-lightbox-close {
-  position: absolute; top: 20px; right: 22px;
-  width: 44px; height: 44px; border: 0; border-radius: 50%;
-  background: rgba(255,255,255,.18); color: white; font-size: 18px;
+.image-lightbox.is-zoomed img { cursor: grab; }
+.image-lightbox.is-zoomed img:active { cursor: grabbing; }
+.image-lightbox-close, .image-lightbox-tools {
+  position: absolute;
+  z-index: 1;
+  border-radius: 24px;
+  background: rgb(32 32 32 / .88);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / .14);
+  backdrop-filter: blur(14px);
+}
+.image-lightbox .image-lightbox-close { top: var(--edge); right: max(16px, env(safe-area-inset-right)); font-size: 17px; }
+.image-lightbox-tools { bottom: var(--edge); display: flex; }
+.image-lightbox button {
+  color: #fff;
+  background-color: transparent;
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  min-width: 44px;
+  height: 44px;
+  font: 400 21px/1 var(--font);
   cursor: pointer;
+}
+.image-lightbox .image-lightbox-close { background-color: rgb(32 32 32 / .88); }
+.image-lightbox .image-lightbox-fit { width: 62px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.image-lightbox button[aria-disabled=true] { opacity: .38; cursor: default; }
+.image-lightbox button:focus-visible { outline: 2px solid #fff; }
+@media (hover:hover) {
+  .image-lightbox button:not([aria-disabled=true]):hover { background-color: rgb(88 88 88 / .72); }
 }
 
 .dp-empty {
@@ -657,56 +740,54 @@ body.modal-open .room-canvas {
 .ip-hero {
   position: relative;
   width: 100%;
-  height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: transparent;
 }
-.ip-hero-stage { position: absolute; inset: 0; }
-/* Each IP sticker "flies" from invisible centred to its scattered slot */
+.ip-hero:has(+ .ip-page) { height: min(75dvh, 159vw, 920px); }
+.ip-hero-stage {
+  position: absolute;
+  inset: clamp(54px, 8dvh, 84px) clamp(14px, 4vw, 56px) clamp(24px, 4.8dvh, 60px);
+  container-type: size;
+}
 .ip-fly {
   position: absolute;
-  left: var(--l); top: var(--t);
-  width: var(--sz); height: var(--sz);
+  width: var(--size);
+  height: var(--size);
   object-fit: contain;
-  transform: translate(-50%, -50%) scale(0.3) rotate(0deg);
-  opacity: 0;
-  filter: drop-shadow(0 8px 18px rgba(60, 55, 50, 0.18));
-  animation: ip-fly-in 0.9s cubic-bezier(0.22, 1.16, 0.36, 1) forwards;
-  animation-delay: var(--delay);
-  will-change: transform, opacity;
+  left: var(--x);
+  top: var(--y);
+  transform: translate(-50%, -50%) rotate(var(--r));
+  filter: drop-shadow(0 3px 5px rgb(49 45 39 / .13));
   user-select: none;
   -webkit-user-drag: none;
   cursor: grab;
   touch-action: none;
 }
 .ip-fly:active { cursor: grabbing; }
-
+.ip-hero-stage:not(.ready) .ip-fly { visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  .ip-hero-stage.ready .ip-fly {
+    animation: ip-fly-in .3s ease-out var(--delay) backwards;
+  }
+}
 @keyframes ip-fly-in {
-  0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.2) rotate(0deg); }
-  60%  { opacity: 1; transform: translate(-50%, -50%) scale(1.12) rotate(calc(var(--r) * 0.6)); }
-  100% { opacity: 1; transform: translate(-50%, -50%) scale(1)    rotate(var(--r)); }
+  from { opacity: 0; translate: 0 6px; }
 }
 
-/* One illustration per viewport, contained with breathing-room padding.
-   Transparent — the unified blur sits on .modal-overlay.ip-mode, so the
-   cylinder behind stays uniformly blurred across hero + every long-image
-   page with no seam at the page boundary. */
+/* Match the other project pages. Keep the full artwork at a consistent
+   width and let its aspect ratio control the height and reading rhythm. */
 .ip-page {
   width: 100%;
-  height: 100vh;
-  display: flex; align-items: center; justify-content: center;
-  padding: 6vh 6vw;
+  padding: 0 clamp(16px, 5vw, 72px) clamp(40px, 6vw, 80px);
   box-sizing: border-box;
-  background: transparent;
 }
 .ip-page img {
-  max-width: 100%;
-  max-height: 100%;
-  width: auto; height: auto;
-  object-fit: contain;
-}
-@media (max-width: 720px) {
-  .ip-page { padding: 4vh 4vw; }
+  border-radius: 4px;
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: zoom-in;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -716,5 +797,18 @@ body.modal-open .room-canvas {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
-  .ip-fly { opacity: 1; transform: translate(-50%, -50%) rotate(var(--r)); }
+}
+
+/* One inert layer, kept below the navigation, popovers and loading mark. */
+.lamp-motes {
+  position:fixed;
+  inset:0;
+  width:100%;
+  height:100%;
+  z-index:12;
+  pointer-events:none;
+  user-select:none;
+}
+@media (prefers-reduced-motion:reduce) {
+  .lamp-motes {display:none}
 }

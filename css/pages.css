@@ -57,6 +57,13 @@ html.cv-document {
   line-height: 1.08;
 }
 
+.cv-signature {
+  display:flex;
+  gap:5px;
+  margin-bottom:16px;
+  line-height:0;
+}
+.cv-signature img { display:block; }
 .cv-role {
   margin: 0 0 20px;
   color: var(--ink-2);
