@@ -16,7 +16,9 @@
   --return-top: calc(12px + env(safe-area-inset-top, 0px) + var(--return-offset));
   --headroom: calc(var(--tile) * .59 + clamp(14px, 4dvh, 56px));
   --tab-height: clamp(54px, 8dvh, 74px);
-  --crest: max(43dvh, var(--return-top) + 56px + var(--tab-height) + var(--headroom));
+  --tab-anchor: max(43dvh, var(--return-top) + 56px + var(--tab-height) + var(--headroom));
+  /* Lower the arc, beam and arrows together without moving the tabs or copy. */
+  --crest: calc(var(--tab-anchor) + clamp(0px, 10dvh - 52px, min(3dvh, 32px)));
   --fade: clamp(36px, min(12vw, 11vw + 4px), 210px);
   position:absolute;
   inset:0;
@@ -44,6 +46,19 @@
   font:400 clamp(13px,1.14vw,16px)/1.6 var(--font);
   letter-spacing:.045em;
   pointer-events:none;
+}
+#index-period:not(:empty) {
+  display:block;
+  margin-bottom:clamp(4px, .8dvh, 9px);
+  font-size:clamp(11px, .9vw, 13px);
+  font-variant-numeric:tabular-nums;
+  line-height:1.35;
+  color:rgb(255 255 255 / .55);
+}
+/* On short portrait screens use the extra space below the sentence, leaving
+   room above it for the title of the highlighted sticker. */
+@media (min-height:521px) and (max-height:700px) {
+  #index-period:not(:empty) { position:absolute; inset:100% 0 auto; margin:4px 0 0; }
 }
 @media (max-height:520px) {
   .sticker-index { --return-offset:0px; }
@@ -85,7 +100,7 @@
 .index-categories {
   position: absolute;
   left: 50%;
-  top: calc(var(--crest) - var(--headroom) - var(--tab-height));
+  top: calc(var(--tab-anchor) - var(--headroom) - var(--tab-height));
   transform: translateX(-50%);
   z-index: 4;
   display: grid;
@@ -164,17 +179,14 @@
   position: absolute;
   z-index: 6;
   left: 50%;
-  text-align: center;
-  text-shadow: 0 1px 5px #000, 0 0 12px rgb(0 0 0 / .65);
+  display: grid;
+  place-items: center;
   transform: translateX(-50%);
   bottom: calc(clamp(0px, .55vh, 6px) + env(safe-area-inset-bottom, 0px));
-  min-height: 44px;
+  width: 48px;
+  height: 48px;
   touch-action: none;
-  padding-inline: 12px;
-  color: rgb(255 255 255 / .76);
-  font: 400 12px/1.5 var(--font);
-  letter-spacing: .14em;
-  white-space: nowrap;
+  color: rgb(255 255 255 / .58);
   opacity: 0;
   pointer-events: none;
   visibility: hidden;
@@ -187,6 +199,7 @@
   transition: opacity 280ms ease-out 210ms, visibility 0s linear 210ms;
 }
 .index-enter:focus-visible { outline: 1px solid currentColor; outline-offset: -4px; }
+.index-enter:enabled:hover { color: white; }
 @media (prefers-reduced-motion: reduce) {
   .index-enter { transition: none !important; }
 }

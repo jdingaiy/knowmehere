@@ -43,15 +43,21 @@ function listImages(p) {
     .map(n => path.join(p, n).split(path.sep).join('/'));
 }
 
+// Refresh image paths without erasing hand-authored dates and descriptions.
+const records = new Map();
+for (const file of [OUT_PUBLIC, OUT_PRIVATE]) {
+  if (!fs.existsSync(file)) continue;
+  for (const ip of JSON.parse(fs.readFileSync(file, 'utf8')).ips) records.set(ip.name, ip);
+}
 const ipNames = listDirs(STICKER_ROOT);
 const pub = { ips: [] }, prv = { ips: [] };
 for (const name of ipNames) {
   const stickers   = listImages(path.join(STICKER_ROOT, name));
   const longImages = listImages(path.join(PROJECT_ROOT, name));
   if (PRIVATE_IPS[name]) {
-    prv.ips.push({ name, label: PRIVATE_IPS[name], stickers, longImages });
+    prv.ips.push({ ...records.get(name), name, label: PRIVATE_IPS[name], stickers, longImages });
   } else {
-    pub.ips.push({ name, stickers, longImages });
+    pub.ips.push({ ...records.get(name), name, stickers, longImages });
   }
 }
 fs.writeFileSync(OUT_PUBLIC, JSON.stringify(pub, null, 2));

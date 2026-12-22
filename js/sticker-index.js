@@ -1,5 +1,5 @@
 /* Project navigation for the 3D pole and the flat sticker index. */
-function createStickerIndex({ projects, current, step, open, blocked, onChange, reduceMotion }) {
+function createStickerIndex({ projects, current, step, open, blocked, onChange, reduceMotion, formatPeriod = text => text }) {
   const panel = document.querySelector('.app-panel-works');
   const board = panel.querySelector('.board-page');
   const page = panel.querySelector('.sticker-index');
@@ -59,6 +59,7 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     const label = project.indexName || project.name;
     button.dataset.name = label;
     button.dataset.caption = captions[project.ipName || project.id] || project.feature?.subtitle || project.subtitle || '';
+    button.dataset.period = project.period && project.period !== '—' ? formatPeriod(project.period) : '';
     button.setAttribute('aria-label', '查看' + label);
     const sheet = document.createElement('span');
     const image = document.createElement('img');
@@ -222,9 +223,9 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
   const showPole = () => show(false);
   window.addEventListener('resize', bridge.finish);
   function swipeTab(dx, dy) {
-    if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.4 ||
+    if (active || Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.4 ||
         blocked() || bridge.busy || peel?.busy || board.classList.contains('is-welcome') ||
-        (!active && window.__room?.isPoleBusy?.()) || document.getElementById('room-loader')) return;
+        window.__room?.isPoleBusy?.() || document.getElementById('room-loader')) return;
     window.dispatchEvent(new CustomEvent('room:swipe', {detail:dx > 0 ? 'home' : 'cv'}));
   }
 
@@ -236,15 +237,6 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     if (!Number.isFinite(e.clientX) || e.target.closest?.('button, a')) return false;
     const rect = frame.getBoundingClientRect();
     return rect.width > 0 && (e.clientX < rect.left || e.clientX > rect.left + rect.width);
-  }
-  // Keep the full carousel band, including gaps between stickers, draggable.
-  function outsideRow(e) {
-    return Number.isFinite(e.clientY) && !e.target.closest?.('button, a') && !buttons.some(button => {
-      if (button.contains(e.target)) return true;
-      if (button.style.pointerEvents === 'none') return false;
-      const rect = button.getBoundingClientRect();
-      return e.clientY >= rect.top && e.clientY <= rect.top + rect.height;
-    });
   }
   const fingers = new Map();
   let pinch = null, blank = null;
@@ -386,11 +378,69 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     if (!blocked() && !active) showIndex();
   });
 
+  // Safari reports an absolute scale. Chromium encodes trackpad pinches
+  // as pixel-mode Ctrl+wheel events, with scale = exp(-sum(deltaY) / 100).
+  const pinchScale = .78;
+  let safariAt = null, wheelPinch = null, controlHeld = false;
+  function canPinch() {
+    return !blocked() && !document.hidden && !board.classList.contains('is-welcome') &&
+      !document.getElementById('room-loader') && !fingers.size && !peel?.busy &&
+      (active || (!bridge.busy && performance.now() >= transitionUntil && !window.__room?.isPoleBusy?.()));
+  }
+  function resetPinch() {
+    controlHeld = false;
+    safariAt = wheelPinch = null;
+  }
+  window.addEventListener('blur', resetPinch);
+  document.addEventListener('visibilitychange', resetPinch);
+  // Preserve explicit keyboard zoom and ignore isolated mouse-wheel detents.
+  window.addEventListener('keydown', e => { if (e.key === 'Control') controlHeld = true; });
+  window.addEventListener('keyup', e => { if (e.key === 'Control') controlHeld = false; });
+  function gesture(e) {
+    if (!canPinch() || (e.type === 'gesturestart' ? active : safariAt === null)) {
+      safariAt = null;
+      return;
+    }
+    safariAt = e.type === 'gestureend' ? null : performance.now();
+    e.preventDefault();
+    burst = null;
+    if (!active && e.scale > 0 && e.scale <= pinchScale) showIndex();
+  }
+  for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
+    document.addEventListener(type, gesture, { passive:false });
+  }
+  function pinchWheel(e) {
+    const now = performance.now();
+    // Never lock scrolling if WebKit drops gestureend during the transition.
+    if (safariAt !== null && now - safariAt < 180 && canPinch()) {
+      e.preventDefault();
+      return true;
+    }
+    if (!e.ctrlKey || controlHeld || e.metaKey || e.altKey || e.shiftKey ||
+        e.deltaMode !== 0 || !e.deltaY || !canPinch()) {
+      wheelPinch = null;
+      return false;
+    }
+    if (!wheelPinch || now - wheelPinch.time > 180) {
+      // Only consume the tail of our own pinch after the overview opens.
+      if (active) return false;
+      wheelPinch = { pixels:0, samples:0 };
+    }
+    e.preventDefault();
+    burst = null;
+    wheelPinch.time = now;
+    wheelPinch.pixels += e.deltaY;
+    if (!active && ++wheelPinch.samples > 1 && Math.exp(-wheelPinch.pixels / 100) <= pinchScale) showIndex();
+    return true;
+  }
+
   // A new pointer or key interaction supersedes any wheel intent that's
   // still waiting for camera easing to settle.
   document.addEventListener('pointerdown', () => { burst = null; }, { capture:true, passive:true });
   function wheel(e) {
-    if (e.ctrlKey || e.metaKey || blocked() || document.querySelector('.room-loader')) return;
+    if (pinchWheel(e) || e.ctrlKey || e.metaKey) return;
+    if (window.__panelWheel?.(e)) return;
+    if (blocked() || document.querySelector('.room-loader')) return;
     if (!e.deltaX && !e.deltaY) return;
     const now = performance.now();
     const dx = e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
@@ -399,7 +449,9 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     // sweep. Resist those without making the user stop before changing axes.
     const recent = burst && now - burst.time < 85;
     const bias = recent ? (burst.x ? .72 : 1.38) : 1;
-    const isX = Math.abs(dx) > Math.abs(dy) * bias;
+    // A horizontal sweep owns the whole gallery, including its empty space
+    // and any small vertical tail the trackpad sends as the fingers lift.
+    const isX = (active && burst?.x && now - burst.time < 145) || Math.abs(dx) > Math.abs(dy) * bias;
     if (!active && (!isX || board.classList.contains('is-welcome')) && window.__introGate?.(e)) {
       burst = null;
       return;
@@ -413,7 +465,7 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     if (fresh) burst = { x:isX, sign, pixels:0, pending:false, atEnd:bottom };
     burst.time = now;
     if (isX) {
-      if (fresh) burst.margin = !e.shiftKey && (active ? outsideRow(e) : outsidePole(e));
+      if (fresh) burst.margin = !active && !e.shiftKey && outsidePole(e);
       if (burst.margin) {
         burst.pixels += dx * unit;
         if (Math.abs(burst.pixels) >= 74) swipeTab(-burst.pixels,0);
@@ -463,12 +515,11 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     if (!active || bridge.busy || peel?.busy || blocked()) return;
     if (!e.isPrimary || e.button !== 0) return;
     const touch = e.pointerType === 'touch';
-    if (!row.contains(e.target) && (!touch || e.target.closest('button'))) return;
+    if (!row.contains(e.target) && e.target.closest('button, a')) return;
     loop.stop();
     cancelClick = false;
-    const margin = outsideRow(e);
     dragging = {
-      id: e.pointerId, x: e.clientX, y: e.clientY, touch, margin, axis: null,
+      id: e.pointerId, x: e.clientX, y: e.clientY, touch, axis: null,
       lastX: e.clientX, time: performance.now(), velocity: 0
     };
   });
@@ -480,12 +531,12 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
       if (Math.hypot(dx, dy) < (drag.touch ? 9 : 6)) return;
       cancelClick = true;
       drag.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
-      if (drag.axis === 'x' && !drag.margin) {
+      if (drag.axis === 'x') {
         row.setPointerCapture(e.pointerId);
         row.classList.add('is-grabbing');
       }
     }
-    if (drag.axis !== 'x' || drag.margin) return;
+    if (drag.axis !== 'x') return;
     const now = performance.now();
     const delta = drag.lastX - e.clientX;
     const dt = Math.max(8, now - drag.time);
@@ -501,17 +552,17 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     row.classList.remove('is-grabbing');
     if (e.type !== 'pointerup' || blocked() || bridge.busy || peel?.busy) return;
     const now = performance.now();
-    if (drag.margin && drag.axis !== 'y' && now >= transitionUntil) {
-      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-      if (Math.abs(dx) > Math.abs(dy)) return swipeTab(dx,dy);
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.axis && Math.abs(dx) > Math.max(drag.touch ? 9 : 6, Math.abs(dy))) {
+      // A very fast flick may only deliver its final position on pointerup.
+      cancelClick = true;
+      loop.pan(-dx);
+      return;
     }
     if (!drag.touch) return;
     if (drag.axis === 'x') {
       loop.coast(drag.velocity * Math.exp(-(now - drag.time) / 75));
-    } else {
-      const dy = e.clientY - drag.y;
-      if (dy > 56 && dy > Math.abs(e.clientX - drag.x) * 1.4 && now >= transitionUntil) showPole();
-    }
+    } else if (dy > 56 && dy > Math.abs(dx) * 1.4 && now >= transitionUntil) showPole();
   }
   window.addEventListener('pointerup', stopDrag);
   window.addEventListener('pointercancel', stopDrag);
@@ -604,6 +655,7 @@ function createStickerLoop(row, buttons, reduceMotion, beam) {
   let autoLight = !!touch?.matches;
   let hovered = null, keyFocus = null, lit = null;
   const caption = document.getElementById('index-caption');
+  const period = document.getElementById('index-period');
   let described = null, captionFade;
   function aim() {
     if (!beam) return;
@@ -612,8 +664,9 @@ function createStickerLoop(row, buttons, reduceMotion, beam) {
     if (caption && current && described !== current) {
       described = current;
       caption.textContent = current.dataset.caption;
+      if (period) period.textContent = current.dataset.period;
       captionFade?.cancel();
-      if (!reduceMotion()) captionFade = caption.animate?.([{opacity:.45}, {opacity:1}], {
+      if (!reduceMotion()) captionFade = (period?.parentElement || caption).animate?.([{opacity:.45}, {opacity:1}], {
         duration:180, easing:'ease-out'
       });
     }

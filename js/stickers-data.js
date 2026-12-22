@@ -120,6 +120,7 @@ const STICKERS_DATA = [
   {
     category: 'vibe', organization: '个人项目', demoType: 'iframe',
     id: 'vibe-ppj', name: '碰碰集', subtitle: '手势对战游戏',
+    period: '2026.12',
     poleScale: .83, longImages: ['assets/vibe/ppj-play.webp'],
     sticker: 'assets/vibe/ppj.webp', demoUrl: 'https://ppj.sevnana.cn/', demoAspect: 'phone',
     description: '集气、发波，还是防守？把小时候课间玩的手势游戏，搬到了屏幕上。'
@@ -237,6 +238,7 @@ const STICKERS_DATA = [
   {
     category: 'vibe', organization: '个人项目', demoType: 'iframe',
     id: 'vibe-twelve', name: '十二件事', subtitle: '年度折页小刊',
+    period: '2026.12',
     poleScale: .71, longImages: ['assets/vibe/twelve-cover.webp'],
     sticker: 'assets/vibe/twelve.webp', demoUrl: 'https://12.sevnana.cn/',
     description: '从相册里挑出十二件想记住的小事，把这一年折成一本小刊。'
@@ -297,6 +299,7 @@ const STICKERS_DATA = [
   {
     category: 'vibe', organization: '个人项目', demoType: 'iframe',
     id: 'vibe-qz', name: '青稚捕小纯', subtitle: '双人策略小游戏',
+    period: '2026.12',
     poleScale: .73,
     sticker: 'assets/vibe/qz.webp', demoUrl: 'assets/vibe/qz.html',
     demoAspect: 'phone', localPlay: true, longImages: ['assets/vibe/qz-play.webp'],

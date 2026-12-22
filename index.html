@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="css/global.css?v=20261222-unified" />
   <link rel="stylesheet" href="css/board.css?v=20261223-touch" />
   <link rel="stylesheet" href="css/pages.css?v=20261222-lamp" />
-  <link rel="stylesheet" href="css/sticker-index.css?v=20261223-caption" />
+  <link rel="stylesheet" href="css/sticker-index.css?v=20261223-period" />
   <!-- Preload critical assets in parallel with the HTML parse so the
        cylinder appears as soon as the JS runs. -->
   <link rel="preload" as="image" href="assets/loader/na8.svg?v=20261223-loop" />
@@ -19,8 +19,8 @@
   <link rel="preload" as="fetch" crossorigin
         href="assets/ip-manifest.json" />
   <link rel="preload" as="fetch" crossorigin href="assets/ip-manifest-private.json" />
-  <link rel="modulepreload" href="js/room3d.js?v=20261223-touch" />
-  <link rel="preload" as="script" href="js/stickers-data.js?v=20261223-works" />
+  <link rel="modulepreload" href="js/room3d.js?v=20261223-frame" />
+  <link rel="preload" as="script" href="js/stickers-data.js?v=20261223-period" />
 
 </head>
 <body>
@@ -44,9 +44,16 @@
       const loader = document.getElementById('room-loader');
       const fallback = document.getElementById('room-fallback');
       const projectLinks = document.getElementById('room-fallback-projects');
-      let loaderFinished = false;
       let fallbackShown = false;
       let loaderExitStarted = false;
+      let exiting = false, idleTimer;
+      // Wait for the full set on a healthy connection. A hung image, font
+      // or optional module can finish in the background once the scene is usable.
+      function resetIdleTimer() {
+        if (!loaderExitStarted || exiting) return;
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => uncoverRoom(false), 3400);
+      }
       const count = loader.querySelector('.room-loader-count');
       const completed = { mark:0, catalog:0, scene:0, images:0 };
       let percent = 0, target = 0, frame = 0, previous = 0;
@@ -64,15 +71,15 @@
         frame = percent < target ? requestAnimationFrame(advance) : 0;
       }
       window.__roomProgress = (group, fraction) => {
-        if (!loader.isConnected || percent === 100) return;
-        completed[group] = Math.max(completed[group], Math.min(1, fraction));
+        if (exiting || !loader.isConnected || fraction <= completed[group]) return;
+        completed[group] = Math.min(1, fraction);
+        resetIdleTimer();
         target = Math.floor(3 * completed.mark + 5 * completed.catalog +
                             14 * completed.scene + 77 * completed.images);
         if (window.__motionReduced?.()) paint(target);
         else if (!frame && percent < target) frame = requestAnimationFrame(advance);
       };
-      // Start the minimum clock once the vector can actually paint. The
-      // Keep animating if the artwork needs more than the first two seconds.
+      // Start the minimum clock once the vector can actually paint.
       const mark = loader.querySelector('.room-loader-mark');
       const playOnce = image => new Promise(resolve => {
         let armed = false;
@@ -84,7 +91,7 @@
         };
         if (image && image.complete === false) {
           // A broken network image must not lock the fallback indefinitely.
-          setTimeout(begin, 5200);
+          setTimeout(begin, 1100);
           image.addEventListener('load', begin, {once:true});
           image.addEventListener('error', begin, {once:true});
         } else begin();
@@ -105,15 +112,13 @@
         host.replaceChildren(image);
         return playOnce(image).finally(() => { if (url) URL.revokeObjectURL(url); });
       };
-      const exitLoader = async () => {
-        if (loaderExitStarted || !loader?.isConnected) return;
-        loaderExitStarted = true;
-        await Promise.allSettled([firstPass, window.__portfolioAssets, window.__flatAssets]);
-        // An illustration deep link can resolve only after the catalog arrives.
-        await window.__openingDetail;
-        if (!loader.isConnected) return;
+      function uncoverRoom(complete) {
+        if (exiting || !loader.isConnected) return;
+        exiting = true;
+        clearTimeout(idleTimer);
+        clearTimeout(deadline);
         cancelAnimationFrame(frame);
-        paint(100);
+        if (complete) paint(100);
         const uncover = () => {
           loader.remove();
           window.dispatchEvent(new CustomEvent('room:uncovered'));
@@ -123,12 +128,20 @@
           loader.classList.add('is-exiting');
           setTimeout(uncover,195);
         }, 65);
-      };
+      }
+      async function exitLoader() {
+        if (loaderExitStarted || !loader.isConnected) return;
+        loaderExitStarted = true;
+        resetIdleTimer();
+        await Promise.allSettled([firstPass, window.__portfolioAssets, window.__flatAssets]);
+        // An illustration deep link can resolve only after the catalog arrives.
+        await Promise.allSettled([window.__openingDetail]);
+        uncoverRoom(true);
+      }
       window.__exitRoomLoader = exitLoader;
       const showFallback = () => {
         if (fallbackShown) return;
         fallbackShown = true;
-        loaderFinished = true;
         if (window.__openStickerFallback) {
           window.__openStickerFallback();
           return;
@@ -147,16 +160,18 @@
       };
       window.__showRoomFallback = showFallback;
       window.__completeRoomLoader = () => {
-        loaderFinished = true;
         window.__roomProgress('scene', 1);
         fallback.hidden = true;
       };
       document.getElementById('room-fallback-retry').addEventListener('click', () => location.reload());
-      setTimeout(() => {
-        if (loaderFinished || !loader?.isConnected || loader.classList.contains('is-exiting')) return;
-        if (typeof window.__forceRoomReveal === 'function') window.__forceRoomReveal();
-        else showFallback();
-      }, 45000);
+      const deadline = setTimeout(() => {
+        if (exiting || !loader.isConnected) return;
+        try {
+          if (!loaderExitStarted) (window.__forceRoomReveal || showFallback)();
+        } finally {
+          uncoverRoom(false);
+        }
+      }, 12000);
     })();
   </script>
 
@@ -238,7 +253,7 @@
         <section class="welcome" id="welcome" aria-labelledby="welcome-title">
           <div class="welcome-copy">
             <h1 id="welcome-title"><span class="type-line">hi 我是</span><button class="welcome-next" id="welcome-next" type="button"
-                aria-controls="room-canvas" aria-label="加奇，点击或下滑看作品">
+                aria-controls="room-canvas" aria-label="加奇，点击、下滑或左滑看作品">
               <img class="name-jia" src="assets/welcome/jia.svg" alt="加" draggable="false" />
               <img class="name-qi" src="assets/welcome/qi.svg" alt="奇" draggable="false" />
               <span class="name-reflection" aria-hidden="true"></span>
@@ -277,7 +292,9 @@
           </div>
         </div>
         <button class="index-enter" type="button" aria-controls="sticker-index"
-                aria-label="继续下滑，查看全部作品" disabled>继续下滑</button>
+                aria-label="查看全部作品" disabled>
+          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg>
+        </button>
       </main>
       <section class="sticker-index" id="sticker-index" aria-label="作品一览" inert>
         <button class="index-return" type="button" aria-label="返回电线杆" title="返回电线杆">
@@ -292,7 +309,7 @@
             <svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
           </button>
         </div>
-        <p class="index-caption" id="index-caption" aria-live="polite" aria-atomic="true"></p>
+        <p class="index-caption" aria-live="polite" aria-atomic="true"><span id="index-period" lang="en"></span><span id="index-caption"></span></p>
       </section>
     </section>
 
@@ -444,12 +461,12 @@
   </div>
 
   <!-- sticker data (global STICKERS_DATA) -->
-  <script src="js/stickers-data.js?v=20261223-works"></script>
+  <script src="js/stickers-data.js?v=20261223-period"></script>
   <!-- 附加项目数据（原 NDA 项目，已全站公开） -->
   <script src="js/stickers-private.js?v=20261222-lamp"></script>
   <!-- Keep GSAP local so interface animations do not depend on a third-party CDN. -->
   <script src="js/gsap.min.js"></script>
-  <script src="js/sticker-index.js?v=20261223-touch"></script>
+  <script src="js/sticker-index.js?v=20261223-gesture"></script>
 
   <!-- modal + UI logic (non-module) -->
   <script>
@@ -549,7 +566,8 @@
       const appStoreLink = d.appStoreUrl
         ? `<a class="dp-appstore-link" href="${d.appStoreUrl}" target="_blank" rel="noopener noreferrer">去 App Store 下载体验</a>`
         : '';
-      const intro = `<header class="dp-intro">${sticker}<p class="dp-kicker">${d.organization || ''} · ${d.subtitle || ''}</p><h1>${d.name}</h1>${appStoreLink}<p>${d.description || ''}</p></header>`;
+      const info = [d.organization, d.subtitle, formatPeriod(d.period)].filter(Boolean).join(' · ');
+      const intro = `<header class="dp-intro">${sticker}<p class="dp-kicker">${info}</p><h1>${d.name}</h1>${appStoreLink}<p>${d.description || ''}</p></header>`;
       const demo = hasDemo
         ? `<section class="dp-demo${isPhone ? ' dp-demo-phone' : ''}">
              <iframe src="${d.demoUrl}" title="${d.name}"
@@ -654,7 +672,7 @@
       let timeoutId;
       return Promise.race([
         Promise.all(imagePromises),
-        new Promise(resolve => { timeoutId = setTimeout(resolve, 18000); }),
+        new Promise(resolve => { timeoutId = setTimeout(resolve, 5500); }),
       ]).finally(() => clearTimeout(timeoutId));
     }
     function openModal(d, fromRoute = false) {
@@ -1056,6 +1074,8 @@
     const featurePeriod = document.getElementById('feature-period');
     const featurePreview = document.getElementById('feature-preview');
     const monthNames = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+    const formatPeriod = period => !period || period === '—' ? '' :
+      period.replace(/(\d{4})\.(\d{2})/g, (_,year,month) => monthNames[Number(month)-1] + ' ' + year);
     let featureFade, previewProject;
 
     // Index the same first page as the detail reader. Keep the node size
@@ -1114,7 +1134,7 @@
           if (!ok) console.warn('[portfolio] Could not preload', file.src);
           resolve();
         };
-        const timeout = setTimeout(() => finish(false), 20000);
+        const timeout = setTimeout(() => finish(false), 8000);
         image.decoding = 'async';
         image.onload = () => {
           if (file.srcset || !image.decode) return finish(true);
@@ -1160,8 +1180,7 @@
       featureTitle.textContent = project.name;
       featureSubtitle.textContent = text.subtitle || project.organization || '';
       featureDescription.textContent = text.description || '';
-      featurePeriod.textContent = period.replace(/(\d{4})\.(\d{2})/g,
-        (_, year, month) => monthNames[Number(month) - 1] + ' ' + year);
+      featurePeriod.textContent = formatPeriod(period);
       featurePeriod.hidden = !period;
       updateFeaturePreview(project);
       if (/^\d{4}(?:\.\d{2})?$/.test(period)) featurePeriod.dateTime = period.replace('.', '-');
@@ -1389,7 +1408,8 @@
         if (!dragged || !e.detail) start();
       });
       welcome.addEventListener('pointerdown', e => {
-        if (e.isPrimary === false || e.button > 0) return;
+        if (e.isPrimary === false) { swipe=null; dragged=true; return; }
+        if (e.button > 0) return;
         dragged = false;
         swipe = {x:e.clientX,y:e.clientY,id:e.pointerId};
       });
@@ -1399,10 +1419,10 @@
       welcome.addEventListener('pointercancel', () => {swipe=null; dragged=true;});
       welcome.addEventListener('pointerup', e => {
         if (!swipe || swipe.id !== e.pointerId) return;
-        const dy = swipe.y-e.clientY, dx = Math.abs(swipe.x-e.clientX);
+        const dy = Math.abs(swipe.y-e.clientY), dx = swipe.x-e.clientX;
         if (Math.hypot(dx,dy)>10) dragged = true;
         swipe = null;
-        if (dy>36 && dy>dx*1.2) start();
+        if ((dy>36 && dy>Math.abs(dx)*1.2) || (dx>=56 && dx>dy*1.4)) start();
       });
       window.addEventListener('room:intro', () => back());
       window.__leaveIntro = () => {
@@ -1453,6 +1473,7 @@
 
     const stickerIndex = createStickerIndex({
       projects: projectItems,
+      formatPeriod,
       current: () => activeProjectIndex,
       blocked: () => !!currentModal || track.classList.contains('show-cv'),
       reduceMotion,
@@ -1521,23 +1542,71 @@
         },
       });
     }
+    function showWorks() {
+      const fromCv = track.classList.contains('show-cv');
+      if (stickerIndex.active) stickerIndex.show(false, { instant: fromCv });
+      if (intro.home) intro.enter(fromCv);
+      if (fromCv) showPanel('works');
+    }
     window.addEventListener('room:swipe', ({detail}) => {
-      if (currentModal || intro.home || track.classList.contains('show-cv') ||
+      if (currentModal || intro.home || stickerIndex.active || track.classList.contains('show-cv') ||
           document.getElementById('room-loader')) return;
-      if (detail === 'home') {
-        if (stickerIndex.active) stickerIndex.show(false, {instant:true, route:false});
-        intro.back(true);
-      } else if (detail === 'cv') showPanel('cv');
+      if (detail === 'home') intro.back(true);
+      else if (detail === 'cv') showPanel('cv');
     });
+    // Leave the resume's native vertical scrolling and text selection intact.
+    const cvPanel = document.querySelector('.app-panel-cv');
+    let cvSwipe;
+    const cancelCvSwipe = () => { cvSwipe = null; };
+    cvPanel.addEventListener('pointerdown', e => {
+      if (e.isPrimary === false || e.button > 0 || currentModal ||
+          e.target.closest?.('a,button,input,textarea,select') || document.getElementById('room-loader'))
+        return cancelCvSwipe();
+      cvSwipe = {id:e.pointerId, x:e.clientX, y:e.clientY, top:cvPanel.scrollTop};
+    });
+    cvPanel.addEventListener('pointerup', e => {
+      const p = cvSwipe;
+      cancelCvSwipe();
+      if (!p || p.id !== e.pointerId || currentModal || !track.classList.contains('show-cv') ||
+          Math.abs(cvPanel.scrollTop-p.top)>4 || (e.pointerType === 'mouse' && window.getSelection?.()?.isCollapsed === false)) return;
+      const dx = e.clientX-p.x;
+      if (dx >= 56 && dx > 1.4*Math.abs(e.clientY-p.y)) showWorks();
+    });
+    cvPanel.addEventListener('pointercancel', cancelCvSwipe);
+    window.addEventListener('blur', cancelCvSwipe);
+
+    // One trackpad sweep moves just one tab. Consume its trailing momentum
+    // before the pole can interpret it as a second swipe or a camera spin.
+    let sweep = null;
+    document.addEventListener('pointerdown', () => { sweep=null; }, { capture:true, passive:true });
+    window.__panelWheel = e => {
+      const cv = track.classList.contains('show-cv');
+      if (currentModal || (!cv && stickerIndex.active) || document.getElementById('room-loader')) {
+        sweep = null;
+        return false;
+      }
+      const now = performance.now();
+      const x = e.shiftKey && Math.abs(e.deltaY)>Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      const y = e.shiftKey ? 0 : Math.abs(e.deltaY);
+      if (sweep && (now-sweep.time>160 || sweep.x*x<0 || (!sweep.moved && y>Math.abs(x)*1.5))) sweep=null;
+      if (!sweep?.moved && ((!intro.home && !cv) || Math.abs(x)<=y)) return false;
+      e.preventDefault();
+      if (!sweep) sweep = {x:0, moved:false};
+      sweep.time = now;
+      if (!sweep.moved) {
+        sweep.x += x * (e.deltaMode===1 ? 18 : e.deltaMode===2 ? innerWidth : 1);
+        if (cv ? sweep.x<=-74 : sweep.x>=74) {
+          sweep.moved = true;
+          showWorks();
+        }
+      }
+      return true;
+    };
     document.querySelectorAll('[data-panel]').forEach(el => {
       el.addEventListener('click', (e) => {
         e.preventDefault();
-        if (el === tabWorks) {
-          const fromCv = track.classList.contains('show-cv');
-          if (stickerIndex.active) stickerIndex.show(false, { instant: fromCv });
-          if (intro.home) intro.enter(fromCv);
-          if (fromCv) showPanel('works');
-        } else showPanel('cv');
+        if (el === tabWorks) showWorks();
+        else showPanel('cv');
       });
     });
     if (location.hash === '#cv') showPanel('cv');
@@ -1586,7 +1655,7 @@
       try {
         const fetchManifest = async path => {
           const controller = new AbortController();
-          const timeout = setTimeout(() => controller.abort(), 18000);
+          const timeout = setTimeout(() => controller.abort(), 7000);
           try {
             const response = await fetch(path, { signal: controller.signal });
             return response.ok ? await response.json() : null;
@@ -1663,15 +1732,19 @@
 
   <!-- 3D room (module) -->
   <script type="module" onerror="window.__showRoomFallback?.()">
-    import { initRoom, addStickers, finishStickerRegistration, focusProject, pause, resume, playReveal, atPoleStart, captureIndexPose, panPole, rotatePole, isPoleBusy } from './js/room3d.js?v=20261223-touch';
+    import { initRoom, addStickers, finishStickerRegistration, focusProject, pause, resume, playReveal, atPoleStart, captureIndexPose, panPole, rotatePole, isPoleBusy } from './js/room3d.js?v=20261223-frame';
     import { createIndexPeel, stickerForgeModule } from './js/sticker-peel.js?v=20261222-unified';
     window.__portfolioAssets = Promise.allSettled([window.__portfolioAssets, stickerForgeModule()]);
     stickerIndex.setPeel(createIndexPeel);
     createFlatPole.makePeel = createIndexPeel;
     const container = document.getElementById('room-canvas');
-    const finishIntro = () => { if (!flatActive) intro.loaded(); };
-    let roomAvailable = false;
-    try {
+    let roomAvailable = false, introStarted = false;
+    const finishIntro = () => {
+      if (flatActive || introStarted) return;
+      introStarted = true;
+      intro.loaded();
+    };
+    if (!flatActive) try {
       initRoom({
         container, modalApi: window.__modalApi, onReady: finishIntro, onFeature: showFeature,
         // Six illustration stickers can join after the first texture callbacks.
@@ -1680,7 +1753,8 @@
       });
       roomAvailable = true;
       window.__room = { focusProject, pause, resume, captureIndexPose, panPole, rotatePole, isPoleBusy, playReveal, atPoleStart };
-      window.__forceRoomReveal = window.__showRoomFallback;
+      // If only a texture is slow, preserve the working 3D view.
+      window.__forceRoomReveal = finishIntro;
     } catch (error) {
       console.error('[portfolio] 3D room initialization failed:', error);
       window.__showRoomFallback?.();

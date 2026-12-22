@@ -435,10 +435,9 @@ export function initRoom(opts) {
 
   bindEvents();
   window.addEventListener('room:detailclosed', restorePeeledSticker);
-  // Render immediately; texture callbacks replace the temporary materials as
-  // assets arrive, so a failed/slow asset can never trap the page behind a loader.
-  isPaused = false;
-  animate();
+  // No animation loop behind the opaque loading screen. playReveal starts
+  // it once the pole is visible, including the slow-connection path.
+  isPaused = true;
 }
 
 
@@ -631,7 +630,6 @@ export function addStickers(list) {
           entry._alphaCtx = cut.hit;
           rebuild(entry);
         }
-        renderOnce();
       },
       undefined,
       (err) => console.error('[room3d] texture failed:', d.sticker, err)
@@ -672,7 +670,6 @@ export function addStickers(list) {
     stickers.push({ mesh, data: d, theta, y, S, lift: REST_LIFT,
       aspect: 1, focus: 0, focusPhase: 0, appear: revealed ? 1 : 0, baseRenderOrder: mesh.renderOrder });
   });
-  renderOnce();
   stickersAdded = true;
   maybeReveal();
 }
@@ -1446,6 +1443,8 @@ function stepDragFollow() {
 function maybeReveal() {
   if (readySent || mgrBusy || !stickersAdded || !stickerDataReady || !scene) return;
   readySent = true;
+  // Warm the shaders and upload the finished sticker textures just once.
+  if (!revealed) renderOnce();
   if (onReadyCb) onReadyCb();
   else playReveal();
 }
