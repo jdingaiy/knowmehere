@@ -35,6 +35,22 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     const project = getProject(id);
     if (project) return project.ipName ? 'illustration' : project.category === 'vibe' ? 'vibe' : 'product';
   }
+  const captions = {
+    'kanshan': '在知乎搜到答案后，可以接着问看山。',
+    'zhihu-circle-ai': '给每个圈子配一位懂规矩的 AI 管理员。',
+    'ikea-aigc': '从脚本到成片，给宜家商品拍一条 AI 短片。',
+    'ikea-guide': '在宜家挑锅，问完区别就能找到货架。',
+    'hci-studio': '人群聚拢又散开，头顶的装置随之开合。',
+    'sixteen': '把今天的一点进步，贴进打卡日历。',
+    'nova-chat': '运营同学在一次对话里就能完成风险排查。',
+    'ciji': '有些说不出口的小情绪，让刺吉替我说。',
+    'tianjin': '把天津大爷跳水的精气神画进表情包。',
+    'keaitianqi': '白天还在生气的小云，晚上就睡着了。',
+    'shenghuoyin': '收集街头招牌上的字母，拼成一首诗。',
+    'vibe-ppj': '集气、发波，课间的手势对战又开局了。',
+    'vibe-twelve': '挑出十二件小事，把这一年折成一本小刊。',
+    'vibe-qz': '青稚忙着围堵，白小纯忙着攒公主抱。'
+  };
   function makeButton(project) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -42,6 +58,7 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     button.dataset.id = project.id;
     const label = project.indexName || project.name;
     button.dataset.name = label;
+    button.dataset.caption = captions[project.ipName || project.id] || project.feature?.subtitle || project.subtitle || '';
     button.setAttribute('aria-label', '查看' + label);
     const sheet = document.createElement('span');
     const image = document.createElement('img');
@@ -204,6 +221,101 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
   window.addEventListener('room:detailclosed', () => peel?.restore());
   const showPole = () => show(false);
   window.addEventListener('resize', bridge.finish);
+  function swipeTab(dx, dy) {
+    if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.4 ||
+        blocked() || bridge.busy || peel?.busy || board.classList.contains('is-welcome') ||
+        (!active && window.__room?.isPoleBusy?.()) || document.getElementById('room-loader')) return;
+    window.dispatchEvent(new CustomEvent('room:swipe', {detail:dx > 0 ? 'home' : 'cv'}));
+  }
+
+  // Capture touches across the whole board, including the preview and the
+  // real buttons used in print mode. A second finger takes ownership before
+  // either renderer can mistake it for a new sticker tap or camera drag.
+  const frame = board.querySelector('.pole-frame');
+  function outsidePole(e) {
+    if (!Number.isFinite(e.clientX) || e.target.closest?.('button, a')) return false;
+    const rect = frame.getBoundingClientRect();
+    return rect.width > 0 && (e.clientX < rect.left || e.clientX > rect.left + rect.width);
+  }
+  // Keep the full carousel band, including gaps between stickers, draggable.
+  function outsideRow(e) {
+    return Number.isFinite(e.clientY) && !e.target.closest?.('button, a') && !buttons.some(button => {
+      if (button.contains(e.target)) return true;
+      if (button.style.pointerEvents === 'none') return false;
+      const rect = button.getBoundingClientRect();
+      return e.clientY >= rect.top && e.clientY <= rect.top + rect.height;
+    });
+  }
+  const fingers = new Map();
+  let pinch = null, blank = null;
+  const cancelDrag = () => window.dispatchEvent(new CustomEvent('room:cancelpointer'));
+  function separation() {
+    const [a,b] = fingers.values();
+    return Math.hypot(a.x-b.x, a.y-b.y);
+  }
+  function clearTouches() {
+    fingers.clear();
+    blank = pinch = null;
+  }
+  board.addEventListener('pointerdown', e => {
+    if (e.button > 0 || active || blocked() || bridge.busy ||
+        board.classList.contains('is-welcome') || document.getElementById('room-loader')) return;
+    if (e.pointerType !== 'touch' && (fingers.size || !outsidePole(e))) return;
+    if (e.isPrimary && fingers.size) clearTouches();
+    if (e.isPrimary === false && !fingers.size) return;
+    const x = e.clientX, y = e.clientY;
+    fingers.set(e.pointerId, {x,y});
+    if (fingers.size === 1) {
+      // The CSS frame is also the projection reference for the 3D camera.
+      // Decide from the starting point, even if the swipe crosses the pole.
+      if (outsidePole(e)) blank = {x,y, horizontal:false};
+      return;
+    }
+    blank = null;
+    pinch = fingers.size === 2 && pinch === null ? separation() : 0;
+    cancelDrag();
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+  function trackTouches(e) {
+    const point = fingers.get(e.pointerId);
+    if (!point) return;
+    point.x = e.clientX;
+    point.y = e.clientY;
+    const end = e.type !== 'pointermove';
+    if (pinch !== null) {
+      if (e.type !== 'pointercancel' && pinch && fingers.size === 2 &&
+          pinch - separation() >= Math.max(24, pinch * .22) &&
+          !active && !blocked() && !bridge.busy && !board.classList.contains('is-welcome') &&
+          !window.__room?.isPoleBusy?.()) {
+        showIndex();
+      }
+      // Keep consuming the remaining finger, even after a cancelled pinch.
+      if (end || active) pinch = 0;
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+    } else if (blank && e.type !== 'pointercancel') {
+      const dx = point.x - blank.x, dy = point.y - blank.y;
+      if (!blank.horizontal && Math.hypot(dx,dy) > 5) {
+        if (Math.abs(dy) > Math.abs(dx)) blank = null;
+        else {
+          blank.horizontal = true;
+          cancelDrag();
+        }
+      }
+      if (blank?.horizontal && end) swipeTab(dx,dy);
+    }
+    if (end) {
+      fingers.delete(e.pointerId);
+      if (!fingers.size) clearTouches();
+    }
+  }
+  for (const type of ['pointermove','pointerup','pointercancel']) {
+    window.addEventListener(type, trackTouches, {capture:true, passive:false});
+  }
+  window.addEventListener('blur', clearTouches);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clearTouches(); });
+
   // Both controls sit over the canvas. Pass swipes through to the same
   // camera while leaving an unmoved tap (and keyboard activation) alone.
   for (const control of [enter, board.querySelector('#feature-preview')]) {
@@ -235,7 +347,9 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
       }
     };
     control.addEventListener('pointermove', move);
-    control.addEventListener('pointercancel', () => { drag = null; swiped = true; });
+    const cancel = () => { drag = null; swiped = true; };
+    control.addEventListener('pointercancel', cancel);
+    window.addEventListener('room:cancelpointer', cancel);
     control.addEventListener('lostpointercapture', () => { drag = null; });
     control.addEventListener('pointerup', e => {
       if (!drag || drag.id !== e.pointerId) return;
@@ -299,6 +413,12 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     if (fresh) burst = { x:isX, sign, pixels:0, pending:false, atEnd:bottom };
     burst.time = now;
     if (isX) {
+      if (fresh) burst.margin = !e.shiftKey && (active ? outsideRow(e) : outsidePole(e));
+      if (burst.margin) {
+        burst.pixels += dx * unit;
+        if (Math.abs(burst.pixels) >= 74) swipeTab(-burst.pixels,0);
+        return;
+      }
       if (!active) window.__room?.rotatePole?.(dx * unit);
       else if (!dragging) loop.pan(dx * unit);
       return;
@@ -346,8 +466,9 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     if (!row.contains(e.target) && (!touch || e.target.closest('button'))) return;
     loop.stop();
     cancelClick = false;
+    const margin = outsideRow(e);
     dragging = {
-      id: e.pointerId, x: e.clientX, y: e.clientY, touch, axis: null,
+      id: e.pointerId, x: e.clientX, y: e.clientY, touch, margin, axis: null,
       lastX: e.clientX, time: performance.now(), velocity: 0
     };
   });
@@ -359,12 +480,12 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
       if (Math.hypot(dx, dy) < (drag.touch ? 9 : 6)) return;
       cancelClick = true;
       drag.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
-      if (drag.axis === 'x') {
+      if (drag.axis === 'x' && !drag.margin) {
         row.setPointerCapture(e.pointerId);
         row.classList.add('is-grabbing');
       }
     }
-    if (drag.axis !== 'x') return;
+    if (drag.axis !== 'x' || drag.margin) return;
     const now = performance.now();
     const delta = drag.lastX - e.clientX;
     const dt = Math.max(8, now - drag.time);
@@ -378,8 +499,13 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     if (!drag || e.pointerId !== drag.id) return;
     dragging = null;
     row.classList.remove('is-grabbing');
-    if (e.type !== 'pointerup' || !drag.touch || blocked() || bridge.busy || peel?.busy) return;
+    if (e.type !== 'pointerup' || blocked() || bridge.busy || peel?.busy) return;
     const now = performance.now();
+    if (drag.margin && drag.axis !== 'y' && now >= transitionUntil) {
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (Math.abs(dx) > Math.abs(dy)) return swipeTab(dx,dy);
+    }
+    if (!drag.touch) return;
     if (drag.axis === 'x') {
       loop.coast(drag.velocity * Math.exp(-(now - drag.time) / 75));
     } else {
@@ -477,9 +603,20 @@ function createStickerLoop(row, buttons, reduceMotion, beam) {
   const touch = window.matchMedia?.('(hover: none), (pointer: coarse)');
   let autoLight = !!touch?.matches;
   let hovered = null, keyFocus = null, lit = null;
+  const caption = document.getElementById('index-caption');
+  let described = null, captionFade;
   function aim() {
     if (!beam) return;
     const target = keyFocus || hovered || (autoLight && count ? buttons[nearest()] : null);
+    const current = target || buttons[nearest()];
+    if (caption && current && described !== current) {
+      described = current;
+      caption.textContent = current.dataset.caption;
+      captionFade?.cancel();
+      if (!reduceMotion()) captionFade = caption.animate?.([{opacity:.45}, {opacity:1}], {
+        duration:180, easing:'ease-out'
+      });
+    }
     if (lit !== target) {
       lit?.classList.remove('is-lit');
       lit = target;
@@ -738,9 +875,10 @@ function createFlatPole({canvas, projects, index, showFeature, open, blocked}) {
   const peel = createFlatPole.makePeel?.(canvas,canvas);
   window.addEventListener('room:detailclosed', () => peel?.restore());
   canvas.classList.add('is-print');
-  canvas.setAttribute('aria-label', '上下滑动浏览作品，左右滑动转动电线杆，点击贴纸查看详情');
+  canvas.setAttribute('aria-label', '上下滑动浏览作品，在电线杆上左右滑动旋转，空白处右滑回首页、左滑看简历，双指捏合查看作品一览，点击贴纸查看详情');
   print.onerror = () => index.onlyIndex();
   print.src = print.dataset.src;
+  if (print.decode) pending.push(print.decode().catch(() => {}));
 
   const buttons = projects.map((project, i) => {
     const button = document.createElement('button');
@@ -953,10 +1091,13 @@ function createFlatPole({canvas, projects, index, showFeature, open, blocked}) {
       index.show(true);
     }
   });
-  canvas.addEventListener('pointercancel', () => { drag = null; });
+  const cancel = () => { drag = null; moved = true; };
+  canvas.addEventListener('pointercancel', cancel);
+  window.addEventListener('room:cancelpointer', cancel);
   canvas.addEventListener('click', () => { if (!paused && !moved && !blocked() && !peel?.busy) index.show(true); });
   return {
     playReveal, rotatePole,
+    ready: Promise.all(pending),
     captureIndexPose(allowedIds) {
       if (peel?.busy || drag || !revealed) return null;
       const frames = new Map(), hidden = [];

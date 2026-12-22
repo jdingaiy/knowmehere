@@ -31,6 +31,24 @@
   -webkit-user-select:none;
 }
 .app-panel-works.show-index:not(.is-bridging) .sticker-index { visibility:visible; }
+.index-caption {
+  position:absolute;
+  z-index:2;
+  inset-inline: max(16px,env(safe-area-inset-left,0px)) max(16px,env(safe-area-inset-right,0px));
+  bottom:max(calc(env(safe-area-inset-bottom,0px) + 18px), min(21dvh - 32px, 210px));
+  margin:0;
+  text-align:center;
+  text-wrap:balance;
+  line-break:strict;
+  color:rgb(255 255 255 / .76);
+  font:400 clamp(13px,1.14vw,16px)/1.6 var(--font);
+  letter-spacing:.045em;
+  pointer-events:none;
+}
+@media (max-height:520px) {
+  .sticker-index { --return-offset:0px; }
+  .index-caption { bottom:max(10px,env(safe-area-inset-bottom,0px)); font-size:12px; }
+}
 .app-panel-works.is-bridging .board-page,
 .app-panel-works.is-bridging .sticker-index { pointer-events:none; }
 .app-panel-works.is-bridging .index-enter { opacity: 0; pointer-events: none; }
@@ -232,9 +250,7 @@
 .index-sticker[data-id="vibe-twelve"]   { --s:.88; }
 .index-sticker[data-id="vibe-qz"]       { --s:.90; --x:-1%; }
 .index-sticker[data-id="shenghuoyin"]    { --s:1.50; --x:-7%; --y:2%; }
-.index-sticker[data-id="tashi"]          { --s:1.18; --x:-1%; --y:-3%; }
 .index-sticker[data-id="zhihu-circle-ai"]{ --s:1.23; --y:-9%; }
-.index-sticker[data-id="gather"]         { --s:1.49; --x:-3%; }
 .index-sticker[data-id="ikea-aigc"]      { --s:1.10; --y:-1%; }
 .index-sticker[data-id="ikea-guide"]     { --s:1.30; --x:8%; --y:6%; }
 .index-sticker[data-id="hci-studio"]     { --s:1.14; --x:-2%; --y:-2%; }

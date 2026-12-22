@@ -136,3 +136,97 @@
       window.addEventListener('resize',wake);
       wake();
     })();
+
+// Device tilt only moves the shared light. Nothing is recorded or transmitted.
+;(() => {
+  const sensor = window.DeviceOrientationEvent;
+  const button = document.getElementById('tilt-toggle');
+  if (!button || !window.isSecureContext || !sensor || !navigator.maxTouchPoints) return;
+  const panel = document.querySelector('.app-panel-works');
+  const track = document.getElementById('app-track');
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const requiresTap = typeof sensor.requestPermission === 'function';
+  let granted = !requiresTap, enabled = granted, detected = false, listening = false;
+  const offset = window.__lampTilt = { x:0, y:0 };
+  let neutral = null, dx = 0, dy = 0, rawX = 0, rawY = 0, frame = 0, last = 0, notice;
+  function apply(x,y) {
+    x = Math.round(x*10)/10;
+    y = Math.round(y*10)/10;
+    if (x === offset.x && y === offset.y) return;
+    offset.x = x;
+    offset.y = y;
+    panel.style.setProperty('--tilt-x', x+'px');
+    panel.style.setProperty('--tilt-y', y+'px');
+  }
+  function reset() {
+    cancelAnimationFrame(frame);
+    frame = dx = dy = rawX = rawY = last = 0;
+    neutral = null;
+    apply(0,0);
+  }
+  function ease(now) {
+    frame = 0;
+    const t = 1 - Math.exp(-Math.min(60,now-last)/115);
+    last = now;
+    if (Math.abs(dx-rawX)<.12 && Math.abs(dy-rawY)<.12) {
+      rawX = dx;
+      rawY = dy;
+      return apply(dx,dy);
+    }
+    rawX += (dx-rawX)*t;
+    rawY += (dy-rawY)*t;
+    apply(rawX,rawY);
+    frame = requestAnimationFrame(ease);
+  }
+  function receive({beta,gamma}) {
+    if (!listening || !Number.isFinite(beta) || !Number.isFinite(gamma)) return;
+    if (!detected) {
+      detected = true;
+      button.hidden = false;
+      button.setAttribute('aria-pressed','true');
+    }
+    // Start at the angle at which the visitor is holding the phone.
+    if (!neutral) { neutral = {beta,gamma}; return; }
+    const angle = (window.screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI/180;
+    const x = gamma-neutral.gamma, y = beta-neutral.beta;
+    if (Math.abs(x)>100 || Math.abs(y)>180) { reset(); return; }
+    const damp = (n,max) => Math.abs(n)<.45 ? 0 : max*Math.tanh(n/18);
+    dx = damp(x*Math.cos(angle) + y*Math.sin(angle),26);
+    dy = damp(y*Math.cos(angle) - x*Math.sin(angle),18);
+    if (!frame && (Math.abs(dx-offset.x)>.35 || Math.abs(dy-offset.y)>.35)) {
+      last = performance.now();
+      frame = requestAnimationFrame(ease);
+    }
+  }
+  function sync() {
+    button.hidden = motion.matches || (!requiresTap && !detected);
+    button.setAttribute('aria-pressed', String(enabled && !motion.matches));
+    const active = enabled && !motion.matches && !document.hidden &&
+      !track.classList.contains('show-cv') && !document.body.classList.contains('modal-open');
+    if (active === listening) return;
+    listening = active;
+    reset();
+    if (active) window.addEventListener('deviceorientation',receive,{passive:true});
+    else window.removeEventListener('deviceorientation',receive);
+  }
+  button.addEventListener('click', async () => {
+    if (button.disabled || motion.matches) return;
+    button.disabled = true;
+    try {
+      if (!granted) granted = (await sensor.requestPermission()) === 'granted';
+      enabled = granted && !enabled;
+    } catch { enabled = false; }
+    button.disabled = false;
+    clearTimeout(notice);
+    button.dataset.notice = !granted ? '未获得感应权限' : enabled ? '感应光效已开启' : '感应光效已关闭';
+    notice = setTimeout(() => delete button.dataset.notice,1800);
+    sync();
+  });
+  const observer = new MutationObserver(sync);
+  for (const target of [track,document.body]) observer.observe(target,{attributes:true,attributeFilter:['class']});
+  document.addEventListener('visibilitychange',sync);
+  motion.addEventListener?.('change',sync);
+  window.screen.orientation?.addEventListener?.('change',reset);
+  window.addEventListener('orientationchange',reset);
+  sync();
+})();

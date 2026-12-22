@@ -255,12 +255,20 @@ function updateLight(now) {
   const facing = s && Math.abs(shortestAngleDelta(s.theta,angle)) < 1.15;
   const show = s && facing && s.appear>=1 && interactionsReady && !(dragging && dragMoved);
   const follow = still || power.value < .02 ? 1 : 1-Math.exp(-dt/66);
-  const yaw = angle-.31;
-  spot.spotDirection.value.set(.868*Math.sin(yaw),.497,.868*Math.cos(yaw)).normalize();
+  const tilt = !still && window.__lampTilt;
+  const yaw = angle-.31 + (tilt ? tilt.x * .003 : 0);
+  spot.spotDirection.value.set(.868*Math.sin(yaw),.497 - (tilt ? tilt.y * .002 : 0),.868*Math.cos(yaw)).normalize();
   // Keep the light on the metal as the paper falls out of frame.
   if (show && !peeledStickerForDetail) {
     const position = s.mesh.geometry.attributes.position;
     lightTarget.fromBufferAttribute(position,(position.count-1)/2);
+    if (tilt && (tilt.x || tilt.y)) {
+      // Offset the light in the camera's plane, never the sticker hit targets.
+      const u = unitsPerPixel();
+      lightTarget.x += tilt.x * u * Math.cos(angle);
+      lightTarget.z -= tilt.x * u * Math.sin(angle);
+      lightTarget.y -= tilt.y * u;
+    }
     spot.spotCenter.value.lerp(lightTarget,follow);
     // The raised sheet is scaled to 1.07. Give it a 20% margin on each side.
     const size = Math.max(s.S,s.S/s.aspect)*1.07*.70;
@@ -695,15 +703,13 @@ function defaultLayout(d, i) {
   // Interlock the prints, leaving the lettering and each tap area clear.
   const authoredPositions = {
     'kanshan':        { theta:  .19, y:  6.08 },
-    'shenghuoyin':    { theta: -.33, y:  5.24 },
-    'tashi':          { theta:  .31, y:  4.20 },
-    'zhihu-circle-ai':{ theta: -.20, y:  3.16 },
-    'gather':         { theta:  .38, y:  2.14 },
-    'vibe-ppj':       { theta: -.37, y:  1.06 },
-    'ikea-aigc':      { theta:  .24, y:   .22 },
-    'ikea-guide':     { theta: -.26, y: -1.22 },
-    'vibe-twelve':    { theta:  .33, y: -2.12 },
-    'hci-studio':     { theta: -.29, y: -3.14 },
+    'shenghuoyin':    { theta: -.32, y:  5.02 },
+    'zhihu-circle-ai':{ theta:  .25, y:  3.66 },
+    'vibe-ppj':       { theta: -.32, y:  2.39 },
+    'ikea-aigc':      { theta:  .24, y:  1.14 },
+    'ikea-guide':     { theta: -.26, y:  -.36 },
+    'vibe-twelve':    { theta:  .33, y: -1.57 },
+    'hci-studio':     { theta: -.29, y: -2.78 },
     'vibe-qz':        { theta:  .29, y: -4.03 },
     'sixteen':        { theta: -.27, y: -5.18 },
     'nova-chat':      { theta:  .24, y: -6.08 },
@@ -840,6 +846,17 @@ function bindEvents() {
   el.addEventListener('lostpointercapture', (e) => {
     if (dragging || rotating) onUp(e, true);
   });
+  window.addEventListener('room:cancelpointer', () => {
+    // A pinch can start on a sticker, including one just picked up by
+    // long-press. Discard that provisional move instead of saving it.
+    if (dragging?._touch) {
+      dragging.theta = downPos.theta;
+      dragging.y = downPos.stickerY;
+      rebuild(dragging);
+      dragMoved = false;
+    }
+    if (rotating || dragging?._touch) onUp({}, true);
+  });
   window.addEventListener('blur', () => {
     clearHover();
     if (dragging || rotating) onUp({}, true);
@@ -890,7 +907,7 @@ function pickStickerByAlpha() {
   return selected;
 }
 function onDown(e) {
-  if (!revealed || isPaused || peeledStickerForDetail) return;
+  if (!revealed || isPaused || peeledStickerForDetail || e.isPrimary === false) return;
   const held = e.pointerType === "mouse" && stableHover(e);
   clearHover();
   // Recover defensively if the browser swallowed the previous gesture's
@@ -901,7 +918,7 @@ function onDown(e) {
   setPointer(e);
   raycaster.setFromCamera(pointer, camera);
   const picked = interactionsReady ? held || pickStickerByAlpha() : null;
-  downPos = { x: e.clientX, y: e.clientY };
+  downPos = { x: e.clientX, y: e.clientY, theta:picked?.theta, stickerY:picked?.y };
   try { container.setPointerCapture(e.pointerId); } catch (err) {}
   const touch = e.pointerType === 'touch';
   if (picked && !touch) return beginStickerDrag(picked, false);
@@ -942,6 +959,7 @@ function beginStickerDrag(picked, touch) {
   dragMoved = false;
 }
 function onMove(e) {
+  if (e.isPrimary === false) return;
   if (!interactionsReady && !rotating) return;
   // Mouse buttons reaching zero without pointerup means capture was lost.
   if ((dragging || rotating) && e.pointerType === 'mouse' && e.buttons === 0) {
@@ -1033,7 +1051,7 @@ function onMove(e) {
 }
 let finishingPointer = false;
 function onUp(e = {}, cancelled = false) {
-  if (finishingPointer) return;
+  if (finishingPointer || e.isPrimary === false) return;
   finishingPointer = true;
   try {
   // A quick flick can be delivered as down/up with no intermediate frame.
