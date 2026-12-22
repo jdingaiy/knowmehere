@@ -1388,7 +1388,9 @@
         finishGreeting();
         display(true);
         setHash('');
-        switchingUntil = performance.now() + (reduceMotion()?0:620);
+        // A fresh downward scroll can reverse the cover transition immediately.
+        lastWheel = captureUntil = -Infinity;
+        burst = 0;
         clearTimeout(pauseTimer);
         pauseTimer = setTimeout(() => { if (home) window.__room?.pause(); }, reduceMotion()?0:680);
       }
@@ -1458,7 +1460,7 @@
         }
         lastWheel=now; burst+=dy;
         if (now >= captureUntil) {
-          if (home && burst>=12 && now>=switchingUntil) {
+          if (home && burst>=12) {
             start();
             captureUntil=now+(reduceMotion()?100:460);
           } else if (!home && startedAtTop && burst<=-26 && !window.__room?.isPoleBusy?.()) {
@@ -1562,13 +1564,18 @@
       if (e.isPrimary === false || e.button > 0 || currentModal ||
           e.target.closest?.('a,button,input,textarea,select') || document.getElementById('room-loader'))
         return cancelCvSwipe();
-      cvSwipe = {id:e.pointerId, x:e.clientX, y:e.clientY, top:cvPanel.scrollTop};
+      // Chrome can extend a selection to an adjacent link even when the
+      // drag begins in padding. Keep selection for drags starting on text.
+      const gap = e.pointerType === 'mouse' && e.target.matches('header,section,article,div,ul');
+      if (gap) e.preventDefault();
+      cvSwipe = {id:e.pointerId, x:e.clientX, y:e.clientY, top:cvPanel.scrollTop, gap};
     });
     cvPanel.addEventListener('pointerup', e => {
       const p = cvSwipe;
       cancelCvSwipe();
       if (!p || p.id !== e.pointerId || currentModal || !track.classList.contains('show-cv') ||
-          Math.abs(cvPanel.scrollTop-p.top)>4 || (e.pointerType === 'mouse' && window.getSelection?.()?.isCollapsed === false)) return;
+          Math.abs(cvPanel.scrollTop-p.top)>4 ||
+          (!p.gap && e.pointerType === 'mouse' && window.getSelection?.()?.isCollapsed === false)) return;
       const dx = e.clientX-p.x;
       if (dx >= 56 && dx > 1.4*Math.abs(e.clientY-p.y)) showWorks();
     });
