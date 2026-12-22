@@ -352,17 +352,45 @@
   height:auto;
   pointer-events:none;
 }
-.name-jia, .name-qi { width:var(--glyph); opacity:.5; }
+/* Keep the original white vectors flat. Only the narrow reflection picks
+   up colour, in one continuous sweep across both glyphs. */
+.name-jia, .name-qi { width:var(--glyph); opacity:.56; }
 .name-jia { top:0; left:0; }
 .name-qi { bottom:0; right:0; }
-.welcome-next .name-row { display:none; right:0; bottom:0; width:var(--name-w); }
-.name-in-row .name-row { display:block; }
-.name-in-row :is(.name-jia,.name-qi) { display:none; }
+.name-reflection {
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+  overflow:hidden;
+  --faces:url("../assets/welcome/jia.svg") left top / var(--glyph) var(--glyph) no-repeat,
+          url("../assets/welcome/qi.svg") right bottom / var(--glyph) var(--glyph) no-repeat;
+  -webkit-mask:var(--faces);
+  mask:var(--faces);
+}
+@supports (mask-image:linear-gradient(black,white)) or (-webkit-mask-image:linear-gradient(black,white)) {
+  .name-reflection::after {
+    content:"";
+    position:absolute;
+    inset:-18%;
+    background:
+      linear-gradient(120deg,transparent 41%,
+        rgb(166 255 219 / .12) 45%,rgb(133 232 255 / .20) 47.25%,
+        rgb(184 179 255 / .20) 49.4%,rgb(255 199 241 / .22) 51.8%,
+        rgb(255 236 183 / .14) 54%,transparent 58%),
+      radial-gradient(ellipse closest-side,rgb(255 255 255 / .87),transparent 78%);
+    transform:translate(calc(1.5 * var(--aim-x,0px)),calc(1.5 * var(--aim-y,0px)));
+    transition:transform .58s cubic-bezier(.22,.78,.25,1);
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  .name-reflection::after { transition:none; transform:none; }
+}
 
-/* Add the light to the ink exactly once. On exit, focus it on the incoming
-   pole, then give its own spotlight the foreground. */
+/* Keep the warm beam behind the lettering to preserve the faint colour.
+   On exit the same light moves to the incoming pole. */
 .welcome-light {
   position:absolute;
+  z-index:-1;
   right:var(--light-right);
   bottom:var(--light-bottom);
   width:var(--light-w);
