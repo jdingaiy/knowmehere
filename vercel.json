@@ -1,0 +1,12 @@
+{
+  "installCommand": "node --version",
+  "buildCommand": "node scripts/build-site.mjs",
+  "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/lifescribe/print", "destination": "/lifescribe/index.html" },
+    { "source": "/lifescribe/api/generate-poem", "destination": "https://lifescribe-beta.vercel.app/api/generate-poem" },
+    { "source": "/lifescribe/api/remove-bg", "destination": "https://lifescribe-beta.vercel.app/api/remove-bg" },
+    { "source": "/tars/assets/index-BhvVfGK8.css", "destination": "https://tarsweb.pages.dev/assets/index-BhvVfGK8.css" },
+    { "source": "/tars/asset/:file", "destination": "https://tarsweb.pages.dev/asset/:file" }
+  ]
+}
