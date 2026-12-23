@@ -362,25 +362,10 @@ body.modal-open .modal-close-btn { opacity: 1; pointer-events: auto; }
 .modal-body { padding: 0; }
 
 .dp-intro {
-  position: relative;
   max-width: 820px;
   padding: clamp(88px, 12vh, 132px) 32px 48px;
   margin: 0 auto;
 }
-.dp-intro-sticker {
-  position: absolute;
-  z-index: 2;
-  top: clamp(0px, 1vw, 14px);
-  right: clamp(28px, 7vw, 86px);
-  width: clamp(136px, 18vw, 232px);
-  height: auto;
-  object-fit: contain;
-  opacity: .92;
-  transform: rotate(7deg);
-  pointer-events: none;
-  user-select: none;
-}
-.dp-intro > :not(.dp-intro-sticker) { position: relative; z-index: 1; }
 .dp-intro .dp-kicker {
   margin: 0 0 12px;
   color: var(--ink-3);
@@ -509,7 +494,6 @@ body.modal-open .modal-close-btn { opacity: 1; pointer-events: auto; }
   .gal-prev { left: 8px; } .gal-next { right: 8px; }
 }
 
-/* ── DEMO: rounded centered iframe ── */
 /* ── DEMO: centered iframe, no white card ── */
 .dp-demo {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -547,24 +531,21 @@ body.modal-open .modal-close-btn { opacity: 1; pointer-events: auto; }
   .dp-demo iframe { height: 70vh; border-radius: 14px; }
 }
 
-/* Phone-aspect demo: set demoAspect:'phone' on the sticker data entry to
-   render the iframe inside a phone-shaped frame. No hard border — just
-   rounded corners + soft shadow so it reads as a hovering screenshot.
-   Aspect locked to iPhone 15 (393 × 852). */
-.dp-demo.dp-demo-phone iframe {
-  width: min(393px, 88vw);
+/* All Vibe Coding demos share one phone viewport. Fit the width to the
+   available height, keeping the device ratio intact even on short screens. */
+.dp-demo-phone { min-height: 0; }
+.dp-demo-phone iframe {
+  flex: none;
+  width: min(100%, 393px, 88vw);
+  width: min(100%, 393px, 88vw, max(320px, 85svh * 393 / 852));
   aspect-ratio: 393 / 852;
   height: auto;
-  max-height: 85vh;
-  max-width: none;
-  border: none;
   border-radius: 36px;
-  background: transparent;
   box-shadow: 0 28px 70px rgba(60,55,50,0.22),
               0 6px 18px rgba(60,55,50,0.10);
 }
 @media (max-width: 720px) {
-  .dp-demo.dp-demo-phone iframe { border-radius: 28px; }
+  .dp-demo-phone iframe { border-radius: 28px; }
 }
 .dp-demo-ph {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -623,12 +604,6 @@ body.modal-open .modal-close-btn { opacity: 1; pointer-events: auto; }
   }
   .dp-long-item figcaption strong { font-size: 13px; }
   .dp-intro > p:last-child { line-break: strict; word-break: normal; text-wrap: wrap; }
-  .dp-intro-sticker {
-    top: max(4px, env(safe-area-inset-top, 0px));
-    right: 22px;
-    width: clamp(112px, 30vw, 152px);
-    opacity: .9;
-  }
   .modal-close-btn {
     top: max(12px, env(safe-area-inset-top, 0px));
     left: max(12px, env(safe-area-inset-left, 0px));
@@ -805,6 +780,45 @@ body.modal-open .room-canvas {
   width: 100%;
   height: auto;
   cursor: zoom-in;
+}
+
+/* Keep the stage and project artwork independent from the reading surfaces. */
+@media (prefers-color-scheme: dark) {
+  .app-panel-cv, body.cv-page, .ui-topbar.on-paper, #dl-btn,
+  .modal-overlay, .modal-close-btn {
+    color-scheme: dark;
+    --off: #000;
+    --ink: #f5f5f5;
+    --ink-2: #d1d1d4;
+    --ink-3: #a3a3aa;
+    --rule: rgb(255 255 255 / .16);
+    --accent: #9585fc;
+    color: var(--ink);
+  }
+  .ui-topbar.on-paper.with-blur::before, .cv-page .ui-topbar.with-blur::before {
+    background: linear-gradient(#000c, transparent);
+  }
+  /* Match the blue of the original signature SVGs to the dark-mode accent. */
+  .cv-signature img, .cv-page .ui-logo img {
+    filter: contrast(.4) brightness(1.5);
+  }
+  .modal-overlay, .modal-overlay.ip-mode {
+    background: #000;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  #dl-btn, .modal-close-btn, .dp-demo-external {
+    background: rgb(34 34 37 / .88);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / .13);
+    color: var(--ink);
+  }
+  #dl-btn:hover, .modal-close-btn:hover, .dp-demo-external:hover {
+    background: rgb(60 60 65 / .96);
+  }
+  .dp-demo iframe {
+    color-scheme: normal;
+    box-shadow: 0 0 0 1px rgb(255 255 255 / .18);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

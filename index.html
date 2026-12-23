@@ -9,7 +9,7 @@
   <meta name="description" content="谭加奇 · UX 设计师 / AI 产品方向 · 天津大学 2027届" />
   <link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/SarasaMonoSC-Regular.woff2" />
   <link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/SarasaMonoSC-SemiBold.woff2" />
-  <link rel="stylesheet" href="css/global.css?v=20261223-sarasa-svg" />
+  <link rel="stylesheet" href="css/global.css?v=20261223-dark" />
   <link rel="stylesheet" href="css/board.css?v=20261223-sarasa" />
   <link rel="stylesheet" href="css/pages.css?v=20261222-lamp" />
   <link rel="stylesheet" href="css/sticker-index.css?v=20261223-period" />
@@ -566,15 +566,12 @@
       const hasDemo = d.demoType === 'iframe'
         && d.demoUrl
         && !String(d.demoUrl).startsWith('PLACEHOLDER');
-      const isPhone = d.demoAspect === 'phone';
-      const sticker = d.sticker
-        ? `<img class="dp-intro-sticker" src="${d.sticker}" alt="" aria-hidden="true" decoding="async" />`
-        : '';
+      const isPhone = d.category === 'vibe' || d.demoAspect === 'phone';
       const appStoreLink = d.appStoreUrl
         ? `<a class="dp-appstore-link" href="${d.appStoreUrl}" target="_blank" rel="noopener noreferrer">去 App Store 下载体验</a>`
         : '';
       const info = [d.organization, d.subtitle, formatPeriod(d.period)].filter(Boolean).join(' · ');
-      const intro = `<header class="dp-intro">${sticker}<p class="dp-kicker">${info}</p><h1>${d.name}</h1>${appStoreLink}<p>${d.description || ''}</p></header>`;
+      const intro = `<header class="dp-intro"><p class="dp-kicker">${info}</p><h1>${d.name}</h1>${appStoreLink}<p>${d.description || ''}</p></header>`;
       const demo = hasDemo
         ? `<section class="dp-demo${isPhone ? ' dp-demo-phone' : ''}">
              <iframe src="${d.demoUrl}" title="${d.name}"
@@ -660,7 +657,7 @@
       // pages can contain many full-resolution images; lazy images load as
       // the visitor scrolls, avoiding simultaneous decode pressure in Safari.
       const images = [...overlay.querySelectorAll('.modal-box img')]
-        .filter(img => img.loading !== 'lazy' && img.matches('.dp-intro-sticker, .dp-long-item img, .ip-fly, .ip-page img'));
+        .filter(img => img.loading !== 'lazy' && img.matches('.dp-long-item img, .ip-fly, .ip-page img'));
       const imagePromises = images.map(img => new Promise(resolve => {
         const finish = () => {
           if (img.naturalWidth && typeof img.decode === 'function') {
@@ -1255,11 +1252,14 @@
     }
 
     const topbar = document.querySelector('.ui-topbar');
-    function updateNavTone(inIndex) {
+    const darkMode = window.matchMedia('(prefers-color-scheme: dark)');
+    function updateNavTone() {
       const onPaper = track.classList.contains('show-cv');
       topbar.classList.toggle('on-paper', onPaper);
-      document.querySelector('meta[name="theme-color"]').content = onPaper ? '#fafaf8' : '#000000';
+      document.querySelector('meta[name="theme-color"]').content = onPaper && !darkMode.matches ? '#fafaf8' : '#000000';
     }
+    if (darkMode.addEventListener) darkMode.addEventListener('change', updateNavTone);
+    else darkMode.addListener?.(updateNavTone);
     // The same square glyphs move between a column and a row. Separate
     // horizontally first, then lower 加, so the two never cross in a resize.
     function signatureLayout(w, h, copyBottom) {
@@ -1572,7 +1572,7 @@
       tabWorks.classList.toggle('active', !cv);
       tabCv   .classList.toggle('active',  cv);
       dlBtn.style.display = cv ? '' : 'none';
-      updateNavTone(stickerIndex.active);
+      updateNavTone();
       const hash = cv ? '#cv' : stickerIndex.active ? '#stickers' : '#works';
       if (route && location.hash !== hash) {
         try { history.replaceState({}, '', hash); }
