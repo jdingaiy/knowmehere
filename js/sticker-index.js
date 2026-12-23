@@ -4,7 +4,7 @@ function placeSideLights(element) {
   const start=Math.random()*Math.PI*2;
   const end=start+1.55+Math.random()*1.42;
   for(const [name,angle] of [['b',start],['c',end]]) {
-    const radius=37+Math.random()*5;
+    const radius=32+Math.random()*5;
     element.style.setProperty('--side-'+name,
       (50+radius*Math.cos(angle))+'% '+(50+radius*Math.sin(angle))+'%');
   }

@@ -103,7 +103,7 @@ body {
   bottom: 42%;
   transform-origin: 50% 100%;
   transform: rotate(-21deg);
-  opacity: var(--shaft,.17);
+  opacity: var(--shaft,.25);
   background: conic-gradient(at 50% 0,
     transparent 155deg, rgb(var(--lamp-white) / .08) 160deg,
     rgb(var(--lamp-white) / .46) 165deg, rgb(var(--lamp-white) / .70) 168deg,

@@ -9,7 +9,7 @@
  * return your model's (theta, y) -> world position/normal mapping.
  */
 import * as THREE from './three.module.js';
-import { createMetalMaterial, spotGLSL } from './pole-metal.js?v=leaf-center';
+import { createMetalMaterial, spotGLSL } from './pole-metal.js?v=leaf-blend';
 import { createPoleClamps } from './pole-clamps.js';
 
 
@@ -281,7 +281,7 @@ function updateOpenings(s,dt,still) {
       o.targetStretch=i ? .82+.36*Math.random() : .93+.14*Math.random();
       // Interpolate polar coordinates so neither side patch crosses the centre.
       o.targetAngle=i ? next+(i===1 ? -.5 : .5)*spread : 0;
-      o.targetOffset=i ? .79+Math.random()*.125 : 0;
+      o.targetOffset=i ? .67+Math.random()*.11 : 0;
     }
   }
   const blend=still || !openings[0].radius ? 1 : 1-Math.exp(-dt/260);

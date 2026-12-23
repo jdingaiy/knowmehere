@@ -42,8 +42,8 @@
         return {
           x:rng(), y:rng(), phase:rng()*6.283, rate:.21+rng()*.48,
           dx:(rng()-.37)*(3+z*6), dy:(rng()-.47)*(3+z*5),
-          size:close ? 4+rng()*5 : 1.15+z*2,
-          alpha:close ? .15+.25*rng() : .37+.55*rng(),
+          size:close ? 4.5+rng()*5 : 1.6+z*2.35,
+          alpha:close ? .24+.27*rng() : .54+.44*rng(),
           ink:close ? soft : fine
         };
       }
@@ -54,7 +54,7 @@
         air.width = Math.round(w*scale);
         air.height = Math.round(h*scale);
         ctx.setTransform(scale,0,0,scale,0,0);
-        count = Math.min(980, Math.ceil(w*h/(w < 640 ? 1460 : 2100)));
+        count = Math.min(1120, Math.ceil(w*h/(w < 640 ? 1250 : 1800)));
         while (motes.length < count) motes.push(makeMote());
       }
       function ease(a,b,v) {
@@ -79,7 +79,7 @@
           const pool=1-ease(.21,.48,Math.hypot(dx*1.09,y-cy)/d);
           const exposure=Math.max(shaft,pool*.69);
           if (exposure<.035) continue;
-          ctx.globalAlpha = p.alpha*exposure*light*(.77+.22*Math.cos(f*1.27));
+          ctx.globalAlpha = p.alpha*exposure*light*(.84+.16*Math.cos(f*1.27));
           ctx.drawImage(p.ink,x-p.size*.5,y-p.size*.5,p.size,p.size);
         }
       }

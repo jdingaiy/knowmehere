@@ -53,6 +53,7 @@ export const spotGLSL = `
     float depth = max(.5,dot(ray,spotDirection));
     vec3 offset = depth * spotDirection - ray;
     float cone = 8. * length(offset) / (depth * spotRadius);
+    float pool;
     if (leafMask && cone < 1.5) {
       // Three soft openings in the same cone. The plate and the paper
       // sample identical world positions, including around the curved edge.
@@ -60,8 +61,7 @@ export const spotGLSL = `
       vec3 up = cross(spotDirection,right);
       vec2 uv = vec2(dot(offset,right),dot(offset,up)) * (8. / (depth * spotRadius));
       vec2 p = mat2(leafPose.x,-leafPose.y,leafPose.y,leafPose.x) * uv;
-      // Warp the aperture in the light plane so its edges follow the
-      // surface. Keep a soft shadow between adjacent pools even at full size.
+      // Warp all three openings in the same light plane.
       vec2 sway = leafPose.zw;
       // Leave the centre of the selected sheet fully lit during the sway.
       float edge = smoothstep(.10,.47,length(p));
@@ -69,16 +69,17 @@ export const spotGLSL = `
       float a = length((p-leafA.xy)*leafA.zw);
       float b = length((p-leafB.xy)*leafB.zw);
       float c = length((p-leafC.xy)*leafC.zw);
-      float first = min(a,min(b,c));
-      float second = min(max(a,b),max(min(a,b),c));
-      cone = first + max(0.,1.04-first)*(1.-smoothstep(.025,.36,second-first));
+      // Combine the unlit fractions so overlapping edges fill each other
+      // without a dark seam or a hotspot brighter than the main light.
+      vec3 shade = smoothstep(.44,1.32,vec3(a,b,c));
+      pool = 1. - shade.x*shade.y*shade.z;
+    } else {
+      float core = 1. - smoothstep(.68,1.035,cone);
+      float spill = 1. - smoothstep(.10,1.31,cone);
+      pool = mix(core,spill,.30);
     }
-    // A distinct inner pool and a much wider, faint penumbra. Sample
-    // both in cone space so the footprint wraps around the cylinder.
-    float core = 1. - smoothstep(.68,1.035,cone);
-    float spill = 1. - smoothstep(.10,1.31,cone);
     float incidence = max(0.,dot(normal,normalize(ray)));
-    return mix(core,spill,.30) * (.64 + .36*incidence);
+    return pool * (.64 + .36*incidence);
   }
 `;
 export function createMetalMaterial(texLoader, spotUniforms, bandY) {

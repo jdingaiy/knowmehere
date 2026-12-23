@@ -518,13 +518,13 @@
 .light-wide { opacity:calc(.20 * var(--wide-mix)); mix-blend-mode:plus-lighter; }
 .welcome-light .stage-beam {
   --beam-size:calc(var(--light-w) * .72);
-  --shaft:.24;
+  --shaft:.34;
   --pool:.64;
 }
 .pole-beam {
   z-index:4;
   --pool:.065;
-  --shaft:.21;
+  --shaft:.32;
   opacity:var(--beam-power,0);
   mix-blend-mode:screen;
 }

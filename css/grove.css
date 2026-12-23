@@ -65,11 +65,14 @@ html.forest .name-reflection {
 @property --leaf-a { syntax:"<number>"; inherits:false; initial-value:1 }
 @property --leaf-b { syntax:"<number>"; inherits:false; initial-value:1 }
 @property --leaf-c { syntax:"<number>"; inherits:false; initial-value:1 }
+html.forest .index-beam::after, html.forest .is-print .pole-beam::after, html.forest .is-print .pole-frame::after {
+  --leaf-fade:125%;
+}
 html.forest .stage-beam::after, html.forest .is-print .pole-frame::after {
-  --centre:radial-gradient(ellipse calc(32% * var(--leaf-a)) 31% at 50% 50%, var(--core) 55%, transparent);
+  --centre:radial-gradient(ellipse calc(32% * var(--leaf-a)) 31% at 50% 50%, var(--core) 55%, transparent var(--leaf-fade,100%));
   --openings:var(--centre),
-    radial-gradient(ellipse 13% calc(15% * var(--leaf-b)) at var(--side-b,20% 24%), var(--core) 45%, transparent),
-    radial-gradient(ellipse calc(12% * var(--leaf-c)) 10% at var(--side-c,83% 69%), var(--core) 45%, transparent);
+    radial-gradient(ellipse 13% calc(15% * var(--leaf-b)) at var(--side-b,20% 24%), var(--core) 45%, transparent var(--leaf-fade,100%)),
+    radial-gradient(ellipse calc(12% * var(--leaf-c)) 10% at var(--side-c,83% 69%), var(--core) 45%, transparent var(--leaf-fade,100%));
 }
 html.forest .stage-beam::after {
   --core:black;
