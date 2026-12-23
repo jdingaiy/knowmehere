@@ -85,94 +85,99 @@
         }
       }
 
-      // One moving pool with three smaller openings in the same canopy.
+      // The daylight canvas travels with the pole, including during page transitions.
       const daytime = () => document.documentElement.classList.contains('forest');
+      const surface=document.createElement('div');
+      surface.className='pole-daylight';
+      const sunlight=document.createElement('canvas');
+      const g=sunlight.getContext('2d');
+      surface.setAttribute('aria-hidden','true');
+      surface.append(sunlight);
+      room.append(surface);
+
       function makePattern() {
-        const start=rng()*Math.PI*2;
-        return Array.from({length:4}, (_,i)=>{
-          const angle=start+i*2.094+(rng()-.5)*.94;
-          const distance=i ? .69+rng()*.43 : rng()*.16;
+        const side=rng()<.5 ? -1 : 1;
+        return Array.from({length:7},(_,i)=>{
+          const row=Math.ceil(i/2);
           return {
-            x:Math.cos(angle)*distance, y:Math.sin(angle)*distance*.87,
-            size:i ? .22+rng()*.22 : 1.07+rng()*.2,
-            aspect:.53+rng()*.39, rotation:(rng()-.5)*Math.PI,
-            lobe:(rng()-.5)*1.22, phase:rng()*Math.PI*2
+            x:i ? side*(row%2 ? 1 : -1)*(.11+rng()*.18)+(i%2 ? .09 : -.09) : 0,
+            y:i ? (i%2 ? 1 : -1)*(row*.36+rng()*.14-.07) : 0,
+            size:i ? .185+rng()*.062 : .265,
+            spread:1.48+rng()*1.52, angle:rng()*Math.PI, phase:rng()*Math.PI*2
           };
         });
       }
-      let pattern, targetPattern, focusKey;
-      let sunlight, aim;
-      function sunTexture() {
-        const disc = document.createElement('canvas');
-        disc.width=disc.height=192;
-        const g=disc.getContext('2d');
-        const glow=g.createRadialGradient(96,96,0,96,96,96);
-        glow.addColorStop(0,'#fffce8');
-        glow.addColorStop(.24,'#fffad8d2');
-        glow.addColorStop(.48,'#fff9d673');
-        glow.addColorStop(.74,'#fff4c323');
-        glow.addColorStop(1,'#fff1b100');
-        g.fillStyle=glow;
-        g.fillRect(0,0,192,192);
-        return disc;
-      }
+      let pattern, targetPattern, focusKey, aim;
+      // A feathered patch of sunlight. Overlap several independently swaying
+      // patches per opening so the contours expand and split out of phase.
+      const patch=document.createElement('canvas');
+      patch.width=patch.height=128;
+      const ink=patch.getContext('2d');
+      const glow=ink.createRadialGradient(64,64,0,64,64,64);
+      glow.addColorStop(0,'#fffce5');
+      glow.addColorStop(.38,'#fff7cddd');
+      glow.addColorStop(.67,'#ffefac66');
+      glow.addColorStop(1,'#ffefac00');
+      ink.fillStyle=glow;
+      ink.fillRect(0,0,128,128);
       function daylight(rect,power,t,elapsed,key) {
-        // Interpolate from the current shape, even when scrolling interrupts a change.
-        if (!pattern || key!==focusKey) {
+        const bounds=surface.getBoundingClientRect();
+        const d=bounds.width, height=bounds.height;
+        if(!d || !height || !g) return;
+        const scale=Math.min(1,640/d,1400/height);
+        const sw=Math.round(d*scale), sh=Math.round(height*scale);
+        if(sunlight.width!==sw || sunlight.height!==sh) {
+          sunlight.width=sw;
+          sunlight.height=sh;
+        }
+        g.setTransform(sw/d,0,0,sh/height,0,0);
+        g.clearRect(0,0,d,height);
+        if(!pattern || key!==focusKey) {
           focusKey=key;
           targetPattern=makePattern();
           pattern ||= targetPattern.map(p=>({...p}));
         }
-        const disc=sunlight ||= sunTexture();
-        const unit=Math.min(w,h);
-        const x=rect.left+rect.width/2, y=rect.top+rect.height/2;
-        const radius=Math.min(unit*.49,Math.max(unit*.22,rect.width*.48));
-        if(!aim) aim={x,y,r:radius,a:power};
-        const blend=1-Math.exp(-elapsed/165);
-        if(rect.width && power>.01) {
-          aim.x+=(x-aim.x)*blend;
-          aim.y+=(y-aim.y)*blend;
-          aim.r+=(radius-aim.r)*blend;
-        }
-        aim.a+=(power-aim.a)*blend;
-        function pool(cx,cy,r,angle,a,aspect=.74) {
-          ctx.save();
-          ctx.globalAlpha=a;
-          ctx.translate(cx,cy);
-          ctx.rotate(angle);
-          ctx.drawImage(disc,-r,-r*aspect,r*2,r*2*aspect);
-          ctx.restore();
-        }
-        const {x:cx,y:cy,r,a}=aim;
-        const sx=cx+r*(.13*Math.sin(t*.53)+.07*Math.cos(t*.82));
-        const sy=cy+r*.13*Math.cos(t*.46);
-        const exposure=a*(.88+.12*Math.cos(t*.72));
-        // Broad, diffuse air glow. No directional stripes.
-        pool(sx-r*.43,sy-r*.64,r*2.26,1.0,.094*exposure);
+        const x=Math.max(.25,Math.min(.75,(rect.left+rect.width/2-bounds.left)/d));
+        const y=(rect.top+rect.height/2-bounds.top)/d;
+        aim ||= {x,y};
+        const blend=1-Math.exp(-elapsed/185);
+        aim.x+=(x-aim.x)*blend;
+        aim.y+=(y-aim.y)*blend;
         for(let i=0;i<pattern.length;i++) {
           const p=pattern[i], target=targetPattern[i];
           for(const prop in p) p[prop]+=(target[prop]-p[prop])*blend;
-          const phase=t*.47+p.phase, swing=Math.sin(phase);
-          const px=sx+r*(p.x+.06*swing), py=sy+r*(p.y+.08*Math.cos(phase));
-          const size=r*p.size*(1+.07*swing);
-          const angle=p.rotation+.18*swing;
-          const light=(i ? .16+.04*swing : .21)*exposure;
-          pool(px,py,size,angle,light*.8,p.aspect);
-          // A softer, off-centre lobe breaks up the elliptical outline.
-          pool(px+size*p.lobe,py+size*.21,size*.64,-angle,light*.45,p.aspect);
+          const f=t*(.92+.06*i)+p.phase;
+          const cx=d*((i ? .5+p.x : aim.x)+.035*Math.sin(f));
+          const cy=d*(aim.y+p.y+.031*Math.cos(f*.77));
+          const r=d*p.size*(1+.11*Math.sin(f*1.34));
+          if(cy < -1.5*r || cy>height+1.5*r) continue;
+          for(let j=0;j<5;j++) {
+            const theta=p.angle+j*p.spread+.28*Math.sin(f+j);
+            const wave=Math.sin(f*(1.12+j*.09)+j*1.83);
+            const offset=j ? r*(.51+.21*wave) : 0;
+            const width=r*(j ? .55+.13*wave : .82);
+            const depth=width*(.63+.17*Math.cos(f+j));
+            g.save();
+            g.translate(cx+offset*Math.cos(theta),cy+offset*Math.sin(theta));
+            g.rotate(p.angle+.48*Math.sin(j*4+p.phase)+.34*wave);
+            g.globalAlpha=power*(i ? .22 : .29)*(1+.19*wave);
+            g.drawImage(patch,-width,-depth,2*width,2*depth);
+            g.restore();
+          }
         }
-        ctx.globalAlpha=1;
       }
 
       let frame = 0, last = 0, time = 0, painted = false;
       function clear() {
         if (painted) ctx.clearRect(0,0,w,h);
+        if (surface.hidden===false && !daytime()) surface.hidden=true;
         painted = false;
       }
       function blocked() {
         return motion.matches || document.hidden || loader?.isConnected ||
           document.body.classList.contains('modal-open') || track.classList.contains('show-cv') ||
-          (!daytime() && panel.classList.contains('is-bridging'));
+          (daytime() ? board.classList.contains('is-welcome') || panel.classList.contains('show-index')
+            : panel.classList.contains('is-bridging'));
       }
       function draw(now) {
         frame = 0;
@@ -192,13 +197,14 @@
         if (!rect.width || !innerWidth || !innerHeight) return;
         if (innerWidth!==w || innerHeight!==h) fit();
         if (sun) {
-          const changing=panel.classList.contains('is-bridging');
-          const key=lamp===strip ? 'gallery:'+strip.dataset.project :
-            lamp===cover ? 'home' : 'pole:'+feature.dataset.project;
-          daylight(rect,changing || lamp===strip ? 1 : power,time,elapsed,key);
-        } else { aim=null; focusKey=null; }
-        if (!sun) scatter(rect,power,time);
-        painted = true;
+          surface.hidden=false;
+          daylight(rect,power,time,elapsed,feature.dataset.project);
+        } else {
+          aim=null;
+          focusKey=null;
+          scatter(rect,power,time);
+          painted=true;
+        }
         frame=requestAnimationFrame(draw);
       }
       // Fully stop on hidden tabs, idle gallery, disabled effects and dark
@@ -206,6 +212,7 @@
       function wake() {
         if (blocked()) {
           focusKey=null;
+          aim=null;
           cancelAnimationFrame(frame);
           frame=0;
           clear();

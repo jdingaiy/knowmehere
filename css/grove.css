@@ -54,10 +54,28 @@ html.forest .welcome-next .name-jia, html.forest .welcome-next .name-qi {
 html.forest .name-reflection {
   background: linear-gradient(124deg, #abb8af 3%, #fffef2 27%, #bdc6be 50%, #fcfff7 74%, #c1cab8);
 }
-html.forest .app-panel-works .stage-beam::before {display:none}
-html.forest .app-panel-works .stage-beam::after {
-  opacity: .33;
-  background: radial-gradient(ellipse closest-side, #fff6bfb0, #fffacf64 57%, transparent);
+html.forest .app-panel-works .stage-beam::before,
+html.forest .app-panel-works .stage-beam::after,
+html.forest .is-print .pole-frame::after {display:none}
+html.forest .is-print .pole-frame img {filter:brightness(.97)}
+html.forest .is-print .print-project:not(.is-current) > span {filter:brightness(.94)}
+.pole-daylight {display:none}
+html.forest .pole-daylight:not([hidden]) {
+  display:block;
+  position:absolute;
+  pointer-events:none;
+  top:0;
+  bottom:0;
+  left:var(--pole-left);
+  width:var(--pole-width);
+  z-index:4;
+  overflow:hidden;
+  mix-blend-mode:screen;
+  mask-image:linear-gradient(90deg,transparent 2%, black 16% 84%, transparent 98%);
+}
+.pole-daylight canvas {width:100%;height:100%}
+@media (prefers-reduced-motion:reduce) {
+  html.forest .pole-daylight:not([hidden]) {display:none}
 }
 html.forest .welcome-light img {display:none}
 html.forest .app-panel-works .sticker-index {
@@ -66,10 +84,7 @@ html.forest .app-panel-works .sticker-index {
 }
 html.forest .app-panel-works.show-index::before {opacity:.46}
 html.forest .app-panel-works.show-index::after {opacity:.065}
-html.forest .lamp-motes {mix-blend-mode:screen}
-@media (prefers-reduced-motion:no-preference) {
-  html.forest .app-panel-works .stage-beam::after {opacity:0}
-}
+html.forest .lamp-motes {display:none}
 html.forest .sticker-index .index-caption, html.forest .index-sticker::after {color:#253322}
 html.forest .sticker-index #index-period:not(:empty) {color:#48563f}
 html.forest .sticker-index .index-category:not([aria-pressed=true]):enabled {opacity:.69}
