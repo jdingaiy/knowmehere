@@ -209,7 +209,8 @@
   width:min(32rem, var(--pole-left) - 2 * var(--inset));
   top:calc(76px - 20 * var(--short-unit) + env(safe-area-inset-top,0px));
   bottom:max(var(--row-gap), env(safe-area-inset-bottom,0px));
-  z-index:1;
+  /* Keep the bottom fade and the moving clamps behind the readable card. */
+  z-index:6;
   display:grid;
   grid-template:minmax(0,1fr) auto auto / minmax(0,1fr);
   row-gap:var(--row-gap);
@@ -231,18 +232,13 @@
   flex-direction:column;
   gap:4px;
 }
+.feature-copy header { font-family:var(--font-d); }
 .feature-copy h1 {
   font-size:calc(20px + 4 * var(--type-unit));
   line-height:calc(28px + 4 * var(--type-unit));
   font-weight:600;
   color:white;
   text-wrap:balance;
-}
-@media (min-width:721px) {
-  .feature-copy h1 {
-    font-family:'FZJunHeiS-B-GB', 'FZJunHeiS-B-GBK', var(--font-d);
-    letter-spacing:.1em;
-  }
 }
 #feature-open {
   padding:0;
@@ -339,7 +335,7 @@
   transform:scale(var(--demo-scale, .442786));
 }
 @media (max-height:460px), (max-width:359px) {
-  .feature-copy h1 {font-size:17px;line-height:23px;letter-spacing:normal}
+  .feature-copy h1 {font-size:17px;line-height:23px}
   .feature-copy {--row-gap:12px}
   .feature-summary {gap:8px}
   #feature-description {min-height:0}
