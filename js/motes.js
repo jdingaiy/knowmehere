@@ -42,7 +42,7 @@
         return {
           x:rng(), y:rng(), phase:rng()*6.283, rate:.21+rng()*.48,
           dx:(rng()-.37)*(3+z*6), dy:(rng()-.47)*(3+z*5),
-          size:close ? 4.5+rng()*5 : 1.6+z*2.35,
+          size:close ? 3.6+rng()*4 : 1.28+z*1.88,
           alpha:close ? .24+.27*rng() : .54+.44*rng(),
           ink:close ? soft : fine
         };

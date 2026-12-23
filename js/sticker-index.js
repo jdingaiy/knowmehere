@@ -1,10 +1,11 @@
 /* Project navigation for the 3D pole and the flat sticker index. */
+const sideLightStart=Math.random()*Math.PI*2;
+const sideLightEnd=sideLightStart+1.96+Math.random()*.76;
 function placeSideLights(element) {
-  // Flat renderers share a centred main opening and two off-axis accents.
-  const start=Math.random()*Math.PI*2;
-  const end=start+1.55+Math.random()*1.42;
-  for(const [name,angle] of [['b',start],['c',end]]) {
-    const radius=32+Math.random()*5;
+  // Keep both accents close to their starting positions in the flat views.
+  for(const [name,anchor] of [['b',sideLightStart],['c',sideLightEnd]]) {
+    const angle=anchor+(Math.random()-.5)*.17;
+    const radius=33+Math.random()*3;
     element.style.setProperty('--side-'+name,
       (50+radius*Math.cos(angle))+'% '+(50+radius*Math.sin(angle))+'%');
   }

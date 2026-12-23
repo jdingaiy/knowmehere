@@ -243,60 +243,60 @@ loadMgr.onLoad  = () => { mgrBusy = false; maybeReveal(); };
 loadMgr.onProgress = (url, loaded, total) => { if (onProgressCb) onProgressCb(loaded, total); };
 const texLoader = new THREE.TextureLoader(loadMgr);
 
+// Keep the canopy's orientation steady as the lamp moves between stickers.
+const leafAngle = (Math.random()-.5)*1.28;
+const leafHeading = (Math.random()<.5 ? 0 : Math.PI) + (Math.random()-.5)*.86 - leafAngle;
+const halfSpread = .98+Math.random()*.38;
 const spot = {
   spotCenter:{value:new THREE.Vector3(0,0,CFG.poleRadius)},
   spotDirection:{value:new THREE.Vector3(-.26,.46,.85).normalize()},
   spotRadius:{value:2.22},
   spotStrength:{value:0},
   leafMask:{value:false},
-  leafPose:{value:new THREE.Vector4(1,0,0,0)},
+  leafPose:{value:new THREE.Vector4(Math.cos(leafAngle),Math.sin(leafAngle),0,0)},
   leafA:{value:new THREE.Vector4()},
   leafB:{value:new THREE.Vector4()},
   leafC:{value:new THREE.Vector4()},
 };
 const poleMat = createMetalMaterial(texLoader, spot, CLAMP_Y);
 const lightTarget = new THREE.Vector3();
-let lightTime = 0, leafAngle = 0, leafFocus, leafTurn = 0;
+let lightTime = 0, leafFocus;
 const openings = [spot.leafA, spot.leafB, spot.leafC].map(({value},i)=>({
   bounds:value, phase:i*2.1, rate:[.51,.72,.93][i]+Math.random()*.07,
-  radius:0, stretch:1, angle:0, offset:0
+  radius:0, stretch:1, anchor:leafHeading+(i===1 ? -halfSpread : halfSpread)
 }));
 
 function updateOpenings(s,dt,still) {
-  // A always owns the optical axis. Choose two different radii and
-  // arbitrary bearings for B/C, biased toward the visible side of the pole.
   if (leafFocus!==s) {
     leafFocus=s;
-    leafTurn=(Math.random()-.5)*1.28;
-    const rel=s ? shortestAngleDelta(s.theta,cameraAngle+narrowYaw) : 0;
-    const inward=rel>0 ? Math.PI : 0;
-    const heading=inward+(Math.random()-.5)*(Math.abs(rel)>.22 ? 1.35 : 3.5);
-    const spread=1.55+Math.random()*1.42;
-    const mid=(openings[1].angle+openings[2].angle)*.5;
-    const next=mid+shortestAngleDelta(heading-leafTurn,mid);
     const sizes=[.61+Math.random()*.05,.25+Math.random()*.055,.185+Math.random()*.055];
     if (Math.random()<.5) [sizes[1],sizes[2]]=[sizes[2],sizes[1]];
     for(const [i,o] of openings.entries()) {
       o.targetRadius=sizes[i];
       o.targetStretch=i ? .82+.36*Math.random() : .93+.14*Math.random();
-      // Interpolate polar coordinates so neither side patch crosses the centre.
-      o.targetAngle=i ? next+(i===1 ? -.5 : .5)*spread : 0;
-      o.targetOffset=i ? .67+Math.random()*.11 : 0;
+      // A stays centred. B and C drift independently within 5° of their
+      // original bearings, so even rapid changes cannot build up a turn.
+      const angle=o.anchor+(Math.random()-.5)*.17;
+      const offset=i ? .675+Math.random()*.10 : 0;
+      o.targetX=offset*Math.cos(angle);
+      o.targetY=offset*Math.sin(angle);
     }
   }
   const blend=still || !openings[0].radius ? 1 : 1-Math.exp(-dt/260);
-  leafAngle+=(leafTurn-leafAngle)*blend;
   const t=stickerTimeUniform.value;
-  spot.leafPose.value.set(Math.cos(leafAngle),Math.sin(leafAngle),Math.sin(.49*t),Math.cos(.63*t));
+  spot.leafPose.value.z=Math.sin(.49*t);
+  spot.leafPose.value.w=Math.cos(.63*t);
   for(const o of openings) {
     o.radius+=(o.targetRadius-o.radius)*blend;
     o.stretch+=(o.targetStretch-o.stretch)*blend;
-    o.angle+=(o.targetAngle-o.angle)*blend;
     if(!still) o.phase+=dt*.001*o.rate;
     const r=o.radius*(1+.027*Math.sin(o.phase));
     const aspect=o.stretch+.017*Math.cos(o.phase*1.17);
-    o.offset+=(o.targetOffset-o.offset)*blend;
-    o.bounds.set(o.offset*Math.cos(o.angle),o.offset*Math.sin(o.angle),1/(r*aspect),aspect/r);
+    const p=o.bounds;
+    p.x+=(o.targetX-p.x)*blend;
+    p.y+=(o.targetY-p.y)*blend;
+    p.z=1/(r*aspect);
+    p.w=aspect/r;
   }
 }
 
