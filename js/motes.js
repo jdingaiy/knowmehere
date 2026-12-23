@@ -84,19 +84,14 @@
         }
       }
 
-      // The canopy stays in screen space. Only its widest opening follows
-      // the projected focus, including during the pole / gallery transition.
+      // One moving pool with three smaller openings in the same canopy.
       const daytime = () => document.documentElement.classList.contains('forest');
-      // Renew each opening at zero opacity so nothing jumps between frames.
-      function leafGap() {
-        return {
-          x:rng(), y:rng(), r:.035+.097*rng(), phase:rng()*Math.PI*2,
-          angle:rng()*Math.PI, alpha:.075+rng()*.13, life:5+rng()*7
-        };
-      }
-      const flecks=Array.from({length:44},()=>({...leafGap(),age:rng()}));
+      const openings = [0,1,2].map(i => ({
+        phase:rng()*Math.PI*2, angle:i*2.094+rng()*.58,
+        size:[.36,.24,.29][i], speed:.32+rng()*.27
+      }));
       let sunlight, aim;
-      function sunTextures() {
+      function sunTexture() {
         const disc = document.createElement('canvas');
         disc.width=disc.height=192;
         const g=disc.getContext('2d');
@@ -108,35 +103,11 @@
         glow.addColorStop(1,'#fff1b100');
         g.fillStyle=glow;
         g.fillRect(0,0,192,192);
-        // The ray widens and dissipates in the mist. Build the soft
-        // cross-section once, then shear the texture toward each pool.
-        const ray=document.createElement('canvas');
-        ray.width=ray.height=256;
-        const q=ray.getContext('2d');
-        const line=q.createLinearGradient(0,0,256,0);
-        for(const [x,a] of [[0,0],[.17,.11],[.42,.84],[.54,1],[.76,.31],[1,0]])
-          line.addColorStop(x,'rgba(255,250,213,'+a+')');
-        q.fillStyle=line;
-        for(let y=0;y<256;y++) {
-          const scale=.29+.71*y/256;
-          q.setTransform(scale,0,0,1,128*(1-scale),0);
-          q.fillRect(0,y,256,1);
-        }
-        q.resetTransform();
-        q.globalCompositeOperation='destination-in';
-        const fade=q.createLinearGradient(0,0,0,256);
-        fade.addColorStop(0,'#fff8');
-        fade.addColorStop(.41,'#fff');
-        fade.addColorStop(.78,'#fff9');
-        fade.addColorStop(1,'#fff0');
-        q.fillStyle=fade;
-        q.fillRect(0,0,256,256);
-        return {disc,ray};
+        return disc;
       }
       function daylight(rect,power,t,elapsed) {
-        const {disc,ray}=sunlight ||= sunTextures();
-        const unit=Math.min(w,h), tilt=window.__lampTilt;
-        const dx=(tilt?.x||0)*.42, dy=(tilt?.y||0)*.42;
+        const disc=sunlight ||= sunTexture();
+        const unit=Math.min(w,h);
         const x=rect.left+rect.width/2, y=rect.top+rect.height/2;
         const radius=Math.min(unit*.49,Math.max(unit*.22,rect.width*.48));
         if(!aim) aim={x,y,r:radius,a:power};
@@ -147,14 +118,6 @@
           aim.r+=(radius-aim.r)*blend;
         }
         aim.a+=(power-aim.a)*blend;
-        function shaft(cx,cy,size,alpha) {
-          ctx.save();
-          ctx.globalAlpha=alpha;
-          const slope=.48+.055*Math.sin(t*.24+size*.01);
-          ctx.transform(1,0,slope,1,cx-cy*slope,0);
-          ctx.drawImage(ray,-size/2,0,size,cy+unit*.17);
-          ctx.restore();
-        }
         function pool(cx,cy,r,angle,a) {
           ctx.save();
           ctx.globalAlpha=a;
@@ -163,30 +126,21 @@
           ctx.drawImage(disc,-r,-r*.74,r*2,r*1.48);
           ctx.restore();
         }
-        const wind=unit*(.064*Math.sin(t*.33)+.028*Math.cos(t*.58));
-        shaft(w*.58+dx+wind,h*.82+dy,unit*.44,.08+.04*Math.cos(t*.42));
-        const count=w<600?24:flecks.length;
-        for(let i=0;i<count;i++) {
-          const f=flecks[i];
-          f.age+=elapsed*.001/f.life;
-          if(f.age>=1) Object.assign(f,leafGap(),{age:0});
-          const phase=t*.54+f.phase;
-          const px=f.x*w+dx+unit*(.054*Math.cos(phase)+.085*(f.age-.5));
-          const py=f.y*h+dy+unit*.04*Math.sin(phase*.81);
-          const r=f.r*unit*(1+.19*Math.sin(phase));
-          const a=f.alpha*Math.sin(Math.PI*f.age)**2*(px<w*.4?.48:1);
-          const angle=f.angle+.36*Math.sin(phase);
-          pool(px,py,r,angle,a);
-          pool(px+r*.61,py-r*.37,r*.72,angle+.78,a*.8);
-        }
         const {x:cx,y:cy,r,a}=aim;
-        const sx=cx+r*(.19*Math.sin(t*.56)+.09*Math.cos(t*.91));
-        const sy=cy+r*.16*Math.cos(t*.45);
-        const exposure=a*(.83+.17*Math.cos(t*.72));
-        shaft(sx,sy,r*1.72,.16*exposure);
-        shaft(sx-r*.42+wind,sy,r*.54,.082*exposure);
-        pool(sx,sy,r*1.12,-.48,.135*exposure);
-        pool(sx+r*.37,sy-r*.22,r*.56,.3,.075*exposure);
+        const sx=cx+r*(.13*Math.sin(t*.53)+.07*Math.cos(t*.82));
+        const sy=cy+r*.13*Math.cos(t*.46);
+        const exposure=a*(.88+.12*Math.cos(t*.72));
+        // Broad, diffuse air glow. No directional stripes.
+        pool(sx-r*.43,sy-r*.64,r*2.26,1.0,.094*exposure);
+        pool(sx,sy,r*1.18,-.42+.19*Math.sin(t*.34),.21*exposure);
+        for(const opening of openings) {
+          const phase=t*opening.speed+opening.phase;
+          const angle=opening.angle+.37*Math.sin(phase);
+          const offset=r*(.88+.15*Math.cos(phase*.77));
+          pool(sx+offset*Math.cos(angle),sy+offset*.86*Math.sin(angle),
+            r*opening.size*(1+.15*Math.sin(phase)),angle+.6,
+            (.145+.055*Math.sin(phase))*exposure);
+        }
         ctx.globalAlpha=1;
       }
 
@@ -221,7 +175,7 @@
           const changing=panel.classList.contains('is-bridging');
           daylight(rect,changing ? 1 : power,time,elapsed);
         } else aim=null;
-        scatter(rect,sun ? power*.36 : power,time);
+        if (!sun) scatter(rect,power,time);
         painted = true;
         frame=requestAnimationFrame(draw);
       }
