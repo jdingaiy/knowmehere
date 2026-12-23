@@ -182,6 +182,7 @@ body {
   gap: clamp(10px, 10px + (100vw - 320px) * 10 / 82, 32px);
 }
 .ui-tab {
+  text-decoration: none;
   font-size: clamp(13.5px, 13.5px + (100vw - 320px) * 2.5 / 82, 16px);
   font-weight: 600;
   line-height: 1.25;
