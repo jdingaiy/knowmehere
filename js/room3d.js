@@ -9,7 +9,7 @@
  * return your model's (theta, y) -> world position/normal mapping.
  */
 import * as THREE from './three.module.js';
-import { createMetalMaterial, spotGLSL } from './pole-metal.js?v=grove3';
+import { createMetalMaterial, spotGLSL } from './pole-metal.js?v=shared-lamp';
 import { createPoleClamps } from './pole-clamps.js';
 
 
@@ -242,18 +242,27 @@ const spot = {
   spotDirection:{value:new THREE.Vector3(-.26,.46,.85).normalize()},
   spotRadius:{value:2.22},
   spotStrength:{value:0},
-  daylightMix:{value:0},
+  leafMask:{value:false},
+  leafPose:{value:new THREE.Vector4(1,0,0,0)},
 };
 const poleMat = createMetalMaterial(texLoader, spot, CLAMP_Y);
 const lightTarget = new THREE.Vector3();
-let lightTime = 0;
+let lightTime = 0, leafAngle = 0;
 function updateLight(now) {
   const s = featuredSticker;
   const still = reducedMotion();
   const dt = Math.max(0, Math.min(64, now-lightTime));
   lightTime = now;
   const power = spot.spotStrength;
-  spot.daylightMix.value = document.documentElement.classList.contains('forest') ? 1 : 0;
+  spot.leafMask.value = document.documentElement.classList.contains('forest');
+  if (spot.leafMask.value) {
+    // Rotate the aperture about the fixed lamp axis, never the lamp itself.
+    const target = s ? .62*Math.sin(s.y*1.8+s.theta) : 0;
+    leafAngle += (target-leafAngle)*(still ? 1 : 1-Math.exp(-dt/285));
+    const t = stickerTimeUniform.value;
+    spot.leafPose.value.set(Math.cos(leafAngle), Math.sin(leafAngle),
+      Math.sin(.67*t), Math.sin(.83*t+1.7));
+  }
   const angle = cameraAngle + narrowYaw + entranceYaw;
   const facing = s && Math.abs(shortestAngleDelta(s.theta,angle)) < 1.15;
   const show = s && facing && s.appear>=1 && interactionsReady && !(dragging && dragMoved);
@@ -366,8 +375,7 @@ const stickerFrag = `
       // Lift midtones more than white ink to preserve the printed palette.
       vec3 paper = c.rgb * (.88 + .12*projected);
       paper += lampTint * projected * (.37*c.rgb + .012) * (1.-c.rgb);
-      vec3 ambient = c.rgb * mix(vec3(.715,.76,.71),vec3(.97),focus) + vec3(.018,.026,.017)*(1.-focus);
-      c.rgb = mix(.96*c.rgb,mix(mix(background,paper,focus),ambient,daylightMix),spotStrength);
+      c.rgb = mix(.96*c.rgb,mix(background,paper,focus),spotStrength);
       float sweep = (time - sweepStart) / ${SWEEP_SECONDS.toFixed(3)};
       if (sweep >= 0.0 && sweep < 1.0) {
         float coord = mix(1.0 - uv.y, uv.x, sweepX);

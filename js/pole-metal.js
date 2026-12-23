@@ -44,13 +44,34 @@ function brushedReflection() {
 // and the lifted vinyl sample it in world coordinates, in the same frame.
 export const spotGLSL = `
   uniform vec3 spotCenter, spotDirection;
-  uniform float spotStrength, spotRadius, daylightMix;
+  uniform float spotStrength, spotRadius;
+  uniform bool leafMask;
+  uniform vec4 leafPose;
   const vec3 lampTint = vec3(1.,.976,.933);
+  float mergeOpenings(float a, float b) {
+    // Round the join so the light has no crease between nearby openings.
+    float h = max(0.,.22-abs(a-b));
+    return min(a,b)-h*h/.88;
+  }
   float spotAt(vec3 point, vec3 normal) {
     vec3 ray = spotCenter + spotDirection * 8. - point;
     float depth = max(.5,dot(ray,spotDirection));
-    float distanceToAxis = length(ray - depth * spotDirection);
-    float cone = 8. * distanceToAxis / (depth * spotRadius);
+    vec3 offset = depth * spotDirection - ray;
+    float cone = 8. * length(offset) / (depth * spotRadius);
+    if (leafMask && cone < 1.5) {
+      // Three soft openings in the same cone. The plate and the paper
+      // sample identical world positions, including around the curved edge.
+      vec3 right = normalize(cross(vec3(0.,1.,0.),spotDirection));
+      vec3 up = cross(spotDirection,right);
+      vec2 uv = vec2(dot(offset,right),dot(offset,up)) * (8. / (depth * spotRadius));
+      vec2 p = mat2(leafPose.x,-leafPose.y,leafPose.y,leafPose.x) * uv;
+      vec2 breath = leafPose.zw;
+      p += .062*sin(p.yx*6. + breath*.38) + .022*sin(p*10. - breath.yx*.6);
+      float a = length((p-vec2(-.285,.236))*vec2(.87,1.05)) / (.575+.015*breath.x);
+      float b = length((p-vec2(.455,.102))*vec2(1.12,.89)) / (.47+.014*breath.y);
+      float c = length((p-vec2(-.116,-.484))*vec2(.91,1.12)) / (.47-.011*breath.x-.009*breath.y);
+      cone = mergeOpenings(a,mergeOpenings(b,c));
+    }
     // A distinct inner pool and a much wider, faint penumbra. Sample
     // both in cone space so the footprint wraps around the cylinder.
     float core = 1. - smoothstep(.68,1.035,cone);
@@ -107,8 +128,6 @@ export function createMetalMaterial(texLoader, spotUniforms, bandY) {
         // detail stays visible instead of clipping to a white patch.
         vec3 bright = max(lit-.77,vec3(0.));
         lit -= bright*bright/(bright+.17);
-        vec3 sky = colour * vec3(.65,.70,.64) + vec3(.032,.052,.036);
-        lit = mix(lit,sky,daylightMix);
         float join = .78+.22*smoothstep(.276,.366,abs(abs(vMetalWorld.y)-bandY));
         gl_FragColor = vec4(mix(colour,lit,spotStrength)*join, 1.);
       }

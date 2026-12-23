@@ -5,7 +5,7 @@ html.forest .app-panel-works {
   --forest-ink: #1d2c20;
   --white: var(--forest-ink);
 }
-html.forest .grove-air::before, html.forest .app-panel-works::after {
+html.forest .grove-air::before, html.forest .grove-air::after {
   content: "";
   position: absolute;
   pointer-events: none;
@@ -29,7 +29,7 @@ html.forest .grove-air::before {
 html.forest .app-panel-works .board-page {
   background: transparent;
 }
-html.forest .app-panel-works::after {
+html.forest .grove-air::after {
   z-index: 10;
   inset: -10%;
   background: url("../assets/texture/canopy.webp") 70% 50% / cover no-repeat;
@@ -41,10 +41,10 @@ html.forest .app-panel-works::after {
   transition: translate .45s ease-out, opacity .6s ease;
 }
 @media (prefers-reduced-motion: no-preference) {
-  html.forest .app-track:not(.show-cv) .app-panel-works::after {
+  html.forest .app-track:not(.show-cv) .grove-air::after {
     animation: canopy-sway 19s ease-in-out infinite;
   }
-  html.forest .modal-open .app-panel-works::after {animation-play-state:paused!important}
+  html.forest .modal-open .grove-air::after {animation-play-state:paused!important}
 }
 @keyframes canopy-sway {
   0%,100% {transform:translate(-1%,0) rotate(-1deg)}
@@ -61,35 +61,33 @@ html.forest .welcome-next .name-jia, html.forest .welcome-next .name-qi {
 html.forest .name-reflection {
   background: linear-gradient(124deg, #abb8af 3%, #fffef2 27%, #bdc6be 50%, #fcfff7 74%, #c1cab8);
 }
-html.forest .app-panel-works .stage-beam::before,
-html.forest .app-panel-works .stage-beam::after,
-html.forest .is-print .pole-frame::after {display:none}
-html.forest .is-print .pole-frame img {filter:brightness(.85)}
-html.forest .is-print .print-project:not(.is-current) > span {filter:brightness(.82)}
-.pole-daylight {display:none}
-html.forest .pole-daylight:not([hidden]) {
-  display:block;
-  position:absolute;
-  pointer-events:none;
-  top:0;
-  bottom:0;
-  left:var(--pole-left);
-  width:var(--pole-width);
-  z-index:4;
-  overflow:hidden;
-  mix-blend-mode:screen;
+/* Only shape the pool. The shaft, source and falloff use the shared lamp. */
+html.forest .stage-beam::after {
+  mask-image:
+    radial-gradient(ellipse 31% 28% at 34% 39%, black 49%, transparent),
+    radial-gradient(ellipse 26% 30% at 70% 42%, black 49%, transparent),
+    radial-gradient(ellipse 29% 25% at 48% 71%, black 49%, transparent);
+  mask-repeat:no-repeat;
+  mask-position:center;
 }
-.pole-daylight canvas {width:100%;height:100%}
-@media (prefers-reduced-motion:reduce) {
-  html.forest .pole-daylight:not([hidden]) {display:none}
+html.forest .is-print .pole-frame::after {
+  background-image:
+    radial-gradient(ellipse 30% 27% at 34% 39%, #fff8e45c, transparent),
+    radial-gradient(ellipse 26% 29% at 70% 42%, #fff8e45c, transparent),
+    radial-gradient(ellipse 29% 26% at 48% 71%, #fff8e45c, transparent);
 }
-html.forest .welcome-light img {display:none}
+@media (prefers-reduced-motion:no-preference) {
+  html.forest .stage-beam::after {animation:leaf-breath 8s ease-in-out infinite}
+}
+@keyframes leaf-breath {
+  0%,100% {mask-size:98% 100%,102% 100%,100% 98%}
+  50% {mask-size:102% 100%,98% 100%,100% 102%}
+}
 html.forest .app-panel-works .sticker-index {
   background: transparent;
   color: var(--forest-ink);
 }
 html.forest .app-panel-works.show-index .grove-air {opacity:.46}
-html.forest .app-panel-works.show-index::after {opacity:.065}
 html.forest .grove-air canvas {
   position:absolute;
   inset:0;
@@ -102,14 +100,12 @@ html.forest .grove-air canvas {
   animation:mist-in .55s ease-out;
 }
 @keyframes mist-in { from {opacity:0} to {opacity:1} }
-html.forest body > .lamp-motes {display:none}
 @media (prefers-reduced-motion:reduce) {
   .grove-air canvas {display:none}
 }
 html.forest .sticker-index .index-caption, html.forest .index-sticker::after {color:#253322}
 html.forest .sticker-index #index-period:not(:empty) {color:#48563f}
 html.forest .sticker-index .index-category:not([aria-pressed=true]):enabled {opacity:.69}
-html.forest .sticker-index .index-scroll:has(.is-lit):not(.is-peeling) .index-sticker:not(.is-lit) span {filter:brightness(.96)}
 @media (max-aspect-ratio: 4/5) {
   html.forest .grove-air::before {background-size:100% 100%, 135% 100%;background-position:50% 50%, 49% 50%}
   html.forest .grove-air::before {background-image:linear-gradient(120deg,#fffde8ed 7%, #fffde88c 46%, transparent 78%),url("../assets/texture/grove.webp")}
