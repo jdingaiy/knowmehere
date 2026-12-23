@@ -63,7 +63,9 @@ export const spotGLSL = `
       // Warp the aperture in the light plane so its edges follow the
       // surface. Keep a soft shadow between adjacent pools even at full size.
       vec2 sway = leafPose.zw;
-      p += .073*sin(p.yx*5.8 + sway*.34) + .032*sin(p*11. - sway.yx*.67 + p.yx*3.);
+      // Leave the centre of the selected sheet fully lit during the sway.
+      float edge = smoothstep(.10,.47,length(p));
+      p += edge*(.073*sin(p.yx*5.8 + sway*.34) + .032*sin(p*11. - sway.yx*.67 + p.yx*3.));
       float a = length((p-leafA.xy)*leafA.zw);
       float b = length((p-leafB.xy)*leafB.zw);
       float c = length((p-leafC.xy)*leafC.zw);

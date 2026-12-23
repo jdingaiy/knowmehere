@@ -66,16 +66,18 @@ html.forest .name-reflection {
 @property --leaf-b { syntax:"<number>"; inherits:false; initial-value:1 }
 @property --leaf-c { syntax:"<number>"; inherits:false; initial-value:1 }
 html.forest .stage-beam::after, html.forest .is-print .pole-frame::after {
-  --openings:
-    radial-gradient(ellipse calc(25% * var(--leaf-a)) 21% at 30% 36%, var(--core) 45%, transparent),
-    radial-gradient(ellipse 18% calc(21% * var(--leaf-b)) at 75% 44%, var(--core) 45%, transparent),
-    radial-gradient(ellipse calc(21% * var(--leaf-c)) 16% at 46% 76%, var(--core) 45%, transparent);
+  --centre:radial-gradient(ellipse calc(32% * var(--leaf-a)) 31% at 50% 50%, var(--core) 55%, transparent);
+  --openings:var(--centre),
+    radial-gradient(ellipse 13% calc(15% * var(--leaf-b)) at var(--side-b,20% 24%), var(--core) 45%, transparent),
+    radial-gradient(ellipse calc(12% * var(--leaf-c)) 10% at var(--side-c,83% 69%), var(--core) 45%, transparent);
 }
 html.forest .stage-beam::after {
   --core:black;
   mask-image:var(--openings);
   mask-repeat:no-repeat;
 }
+/* The 3D material already projects both satellite spots onto the curved surface. */
+html.forest .room-canvas:not(.is-print) .pole-beam::after {mask-image:var(--centre)}
 html.forest .is-print .pole-frame::after {
   --core:#fff8e45c;
   background-image:var(--openings);

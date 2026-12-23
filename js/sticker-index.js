@@ -1,4 +1,15 @@
 /* Project navigation for the 3D pole and the flat sticker index. */
+function placeSideLights(element) {
+  // Flat renderers share a centred main opening and two off-axis accents.
+  const start=Math.random()*Math.PI*2;
+  const end=start+1.55+Math.random()*1.42;
+  for(const [name,angle] of [['b',start],['c',end]]) {
+    const radius=37+Math.random()*5;
+    element.style.setProperty('--side-'+name,
+      (50+radius*Math.cos(angle))+'% '+(50+radius*Math.sin(angle))+'%');
+  }
+}
+
 function createStickerIndex({ projects, current, step, open, blocked, onChange, reduceMotion, formatPeriod = text => text }) {
   const panel = document.querySelector('.app-panel-works');
   const board = panel.querySelector('.board-page');
@@ -678,6 +689,7 @@ function createStickerLoop(row, buttons, reduceMotion, beam) {
     if (caption && current && described !== current) {
       described = current;
       beam.dataset.project = current.dataset.id;
+      placeSideLights(beam);
       caption.textContent = current.dataset.caption;
       if (period) period.textContent = current.dataset.period;
       captionFade?.cancel();
@@ -1028,6 +1040,7 @@ function createFlatPole({canvas, projects, index, showFeature, open, blocked}) {
     buttons[shown]?.classList.remove('is-current');
     buttons[shown]?.removeAttribute?.('aria-current');
     shown = i;
+    placeSideLights(canvas);
     buttons[i].classList.add('is-current');
     buttons[i].setAttribute('aria-current', 'true');
     illuminate();

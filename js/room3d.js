@@ -9,7 +9,7 @@
  * return your model's (theta, y) -> world position/normal mapping.
  */
 import * as THREE from './three.module.js';
-import { createMetalMaterial, spotGLSL } from './pole-metal.js?v=leaf-gaps';
+import { createMetalMaterial, spotGLSL } from './pole-metal.js?v=leaf-center';
 import { createPoleClamps } from './pole-clamps.js';
 
 
@@ -259,20 +259,29 @@ const lightTarget = new THREE.Vector3();
 let lightTime = 0, leafAngle = 0, leafFocus, leafTurn = 0;
 const openings = [spot.leafA, spot.leafB, spot.leafC].map(({value},i)=>({
   bounds:value, phase:i*2.1, rate:[.51,.72,.93][i]+Math.random()*.07,
-  radius:0, stretch:1, angle:0
+  radius:0, stretch:1, angle:0, offset:0
 }));
 
 function updateOpenings(s,dt,still) {
-  // Pick one arrangement per focus, then interpolate it without reseeding
-  // during camera motion. The three clocks continue across focus changes.
+  // A always owns the optical axis. Choose two different radii and
+  // arbitrary bearings for B/C, biased toward the visible side of the pole.
   if (leafFocus!==s) {
     leafFocus=s;
     leafTurn=(Math.random()-.5)*1.28;
-    const radii=[.47+Math.random()*.045,.395+Math.random()*.045,.31+Math.random()*.066];
-    for(const [i,opening] of openings.entries()) {
-      opening.targetRadius=radii.splice(Math.floor(Math.random()*radii.length),1)[0];
-      opening.targetStretch=.86+.3*Math.random();
-      opening.targetAngle=[2.52,.22,-1.74][i]+(Math.random()-.5)*.13;
+    const rel=s ? shortestAngleDelta(s.theta,cameraAngle+narrowYaw) : 0;
+    const inward=rel>0 ? Math.PI : 0;
+    const heading=inward+(Math.random()-.5)*(Math.abs(rel)>.22 ? 1.35 : 3.5);
+    const spread=1.55+Math.random()*1.42;
+    const mid=(openings[1].angle+openings[2].angle)*.5;
+    const next=mid+shortestAngleDelta(heading-leafTurn,mid);
+    const sizes=[.61+Math.random()*.05,.25+Math.random()*.055,.185+Math.random()*.055];
+    if (Math.random()<.5) [sizes[1],sizes[2]]=[sizes[2],sizes[1]];
+    for(const [i,o] of openings.entries()) {
+      o.targetRadius=sizes[i];
+      o.targetStretch=i ? .82+.36*Math.random() : .93+.14*Math.random();
+      // Interpolate polar coordinates so neither side patch crosses the centre.
+      o.targetAngle=i ? next+(i===1 ? -.5 : .5)*spread : 0;
+      o.targetOffset=i ? .79+Math.random()*.125 : 0;
     }
   }
   const blend=still || !openings[0].radius ? 1 : 1-Math.exp(-dt/260);
@@ -286,8 +295,8 @@ function updateOpenings(s,dt,still) {
     if(!still) o.phase+=dt*.001*o.rate;
     const r=o.radius*(1+.027*Math.sin(o.phase));
     const aspect=o.stretch+.017*Math.cos(o.phase*1.17);
-    const offset=.515+(.41-o.radius)*.35;
-    o.bounds.set(offset*Math.cos(o.angle),offset*Math.sin(o.angle),1/(r*aspect),aspect/r);
+    o.offset+=(o.targetOffset-o.offset)*blend;
+    o.bounds.set(o.offset*Math.cos(o.angle),o.offset*Math.sin(o.angle),1/(r*aspect),aspect/r);
   }
 }
 
