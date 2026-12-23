@@ -5,15 +5,22 @@ html.forest .app-panel-works {
   --forest-ink: #1d2c20;
   --white: var(--forest-ink);
 }
-html.forest .app-panel-works::before, html.forest .app-panel-works::after {
+html.forest .grove-air::before, html.forest .app-panel-works::after {
   content: "";
   position: absolute;
   pointer-events: none;
   inset: -6%;
 }
-html.forest .app-panel-works::before {
-  z-index: -1;
+.grove-air { display:none }
+html.forest .grove-air {
+  display:block;
+  position:absolute;
+  z-index:-1;
+  inset:0;
+  pointer-events:none;
   transition: opacity .65s cubic-bezier(.4,0,.2,1);
+}
+html.forest .grove-air::before {
   background:
     linear-gradient(106deg, #fffde2d9 0%, #fafce880 35%, transparent 65%),
     url("../assets/texture/grove.webp") center / 100% 100% no-repeat;
@@ -82,16 +89,31 @@ html.forest .app-panel-works .sticker-index {
   background: transparent;
   color: var(--forest-ink);
 }
-html.forest .app-panel-works.show-index::before {opacity:.46}
+html.forest .app-panel-works.show-index .grove-air {opacity:.46}
 html.forest .app-panel-works.show-index::after {opacity:.065}
-html.forest .lamp-motes {display:none}
+html.forest .grove-air canvas {
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+}
+.grove-air .mist-field {
+  filter:blur(.32vmax);
+  transform:scale(1.024);
+  animation:mist-in .55s ease-out;
+}
+@keyframes mist-in { from {opacity:0} to {opacity:1} }
+html.forest body > .lamp-motes {display:none}
+@media (prefers-reduced-motion:reduce) {
+  .grove-air canvas {display:none}
+}
 html.forest .sticker-index .index-caption, html.forest .index-sticker::after {color:#253322}
 html.forest .sticker-index #index-period:not(:empty) {color:#48563f}
 html.forest .sticker-index .index-category:not([aria-pressed=true]):enabled {opacity:.69}
 html.forest .sticker-index .index-scroll:has(.is-lit):not(.is-peeling) .index-sticker:not(.is-lit) span {filter:brightness(.96)}
 @media (max-aspect-ratio: 4/5) {
-  html.forest .app-panel-works::before {background-size:100% 100%, 135% 100%;background-position:50% 50%, 49% 50%}
-  html.forest .app-panel-works::before {background-image:linear-gradient(120deg,#fffde8ed 7%, #fffde88c 46%, transparent 78%),url("../assets/texture/grove.webp")}
+  html.forest .grove-air::before {background-size:100% 100%, 135% 100%;background-position:50% 50%, 49% 50%}
+  html.forest .grove-air::before {background-image:linear-gradient(120deg,#fffde8ed 7%, #fffde88c 46%, transparent 78%),url("../assets/texture/grove.webp")}
   html.forest .board-page:not(.is-welcome) .feature-copy {text-shadow:0 0 8px #fffde7}
 }
 
