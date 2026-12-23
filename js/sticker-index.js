@@ -962,11 +962,11 @@ function createFlatPole({canvas, projects, illustrations, index, showFeature, op
   if (print.decode) pending.push(print.decode().catch(() => {}));
 
   // Side stickers are hover and click targets, not extra scroll stops.
-  // Keep them below the main artwork, even when the manifest arrives late.
   const sideArt = document.createElement('div');
-  canvas.append(sideArt);
+  sideArt.className = 'print-illustrations';
   const entries = projects.slice();
   const buttons = projects.map(makeButton);
+  canvas.append(sideArt);
   const ready = Promise.resolve(illustrations).then(items => {
     for (const item of items || []) {
       entries.push(item);
@@ -1069,7 +1069,9 @@ function createFlatPole({canvas, projects, illustrations, index, showFeature, op
   // The non-WebGL poster repeats the paper on each half turn. Foreshorten
   // the sheets at the tangents so the wrap never shows a mirrored image.
   function angleAt(i) {
-    const initial = entries[i].initialTheta ?? Math.asin(((i % 2 ? -.22 : .15) - inset) / .46);
+    // The flat projection lacks the 3D camera's perspective at the edges.
+    const initial = entries[i].ipName ? entries[i].initialTheta * 1.18
+      : Math.asin(((i % 2 ? -.22 : .15) - inset) / .46);
     const angle = initial - rotation;
     return angle - Math.PI * Math.round(angle / Math.PI);
   }
@@ -1081,9 +1083,9 @@ function createFlatPole({canvas, projects, illustrations, index, showFeature, op
       button.style.left = 'calc(var(--pole-left) + var(--pole-width) * ' + horizontalPosition(i) + ')';
       button.style.setProperty('--curve', (-angle * .8) + 'rad');
       const paper = button.children[0];
-      paper.style.scale = Math.min(1, face * 1.12) + ' 1';
+      button.style.setProperty('--face-scale', String(Math.min(1, face * 1.12)));
       paper.style.opacity = Math.min(1, face * 4);
-      paper.style.pointerEvents = face < .12 ? 'none' : 'auto';
+      button.style.pointerEvents = face < .12 ? 'none' : '';
     });
     illuminate();
   }

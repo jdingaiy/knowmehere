@@ -412,7 +412,8 @@ body.modal-open .ui-topbar * { pointer-events: none; }
   visibility: hidden;
   border: 0;
   box-shadow: none;
-  width: calc(var(--pole-width) * .585 * var(--pole-scale, 1));
+  /* Transparent padding on the square artwork must not steal adjacent hits. */
+  width: calc(var(--pole-width) * .4 * var(--pole-scale, 1) * var(--face-scale, 1));
   height: calc(var(--pole-width) * .325 * var(--pole-scale, 1));
   -webkit-tap-highlight-color: transparent;
 }
@@ -421,11 +422,15 @@ body.modal-open .ui-topbar * { pointer-events: none; }
   opacity: 1;
 }
 .is-print .print-project > span {
+  width: calc(var(--pole-width) * .585 * var(--pole-scale, 1));
+  left: 50%;
+  translate: -50% 0;
+  scale: var(--face-scale, 1) 1;
   transform: perspective(880px) rotateY(var(--curve)) scaleX(.96);
   filter: brightness(.81);
   transition: transform .35s cubic-bezier(.22,.7,.18,1), filter .3s ease;
 }
-.is-print .print-project.is-current { z-index: 3; }
+.is-print .print-project.is-current, .is-print .print-illustrations .print-project { z-index: 3; }
 .is-print .print-project.is-current > span {
   transform: perspective(880px) rotateY(0) translateY(-2%) rotate(-2deg) scale(1.085);
   filter: brightness(1.075) contrast(1.035) drop-shadow(0 7px 6px rgb(0 0 0 / .20));

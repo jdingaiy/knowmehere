@@ -384,8 +384,6 @@
 }
 .print-project {
   appearance: none;
-  /* Only the visible paper should intercept taps above the preview. */
-  pointer-events: none;
   position: absolute;
   width: calc(var(--pole-width) * .56);
   height: calc(var(--pole-width) * .30);
