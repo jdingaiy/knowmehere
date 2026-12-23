@@ -103,3 +103,13 @@ html.forest .sticker-index .index-scroll:has(.is-lit):not(.is-peeling) .index-st
 @media (hover:hover) {
   .theme-toggle:hover { background: rgb(128 128 128 / .16); }
 }
+
+html.forest .room-loader, html.forest .detail-loading {background:#fff}
+html.forest .room-loader-mark {filter:invert(1)}
+html.forest .room-loader-count {color:#343434}
+html.forest .theme-toggle {background:rgb(255 255 249 / .62)}
+html.night .theme-toggle {background:rgb(15 15 15 / .45)}
+@media (hover:hover) {
+  html.forest .theme-toggle:hover {background:rgb(255 255 249 / .9)}
+  html.night .theme-toggle:hover {background:rgb(56 56 56 / .8)}
+}

@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="css/board.css?v=20261223-sarasa" />
   <link rel="stylesheet" href="css/pages.css?v=20261222-lamp" />
   <link rel="stylesheet" href="css/sticker-index.css?v=20261223-period" />
-  <link rel="stylesheet" href="css/grove.css?v=2" />
+  <link rel="stylesheet" href="css/grove.css?v=3" />
   <!-- Preload critical assets in parallel with the HTML parse so the
        cylinder appears as soon as the JS runs. -->
   <link rel="preload" as="image" href="assets/loader/na8-frames.png" fetchpriority="high" />
@@ -46,6 +46,17 @@
   </section>
   <script>
     (() => {
+      // Resolve before the deferred scene scripts so the first frame has the right contrast.
+      const themeKey = 'sevnana.theme';
+      let preferredTheme;
+      const previewDay = /(?:^\?|&)forest=1(?:&|$)/.test(window.location?.search);
+      try { preferredTheme = window.localStorage.getItem(themeKey); } catch {}
+      if (previewDay) preferredTheme = 'day';
+
+      window.__portfolioTheme = {previewDay, themeKey, choice:preferredTheme};
+      const night = preferredTheme ? preferredTheme === 'night' : window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+      document.documentElement?.classList.toggle('forest', !night);
+      document.documentElement?.classList.toggle('night', !!night);
       const loader = document.getElementById('room-loader');
       const fallback = document.getElementById('room-fallback');
       const projectLinks = document.getElementById('room-fallback-projects');
@@ -237,7 +248,7 @@
     <button type="button" class="theme-toggle" id="theme-toggle" aria-label="切换日夜模式">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <g class="sun-icon"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
-        <path class="moon-icon" d="M20.8 14.2A9 9 0 0 1 9.8 3.2a8.1 8.1 0 0 0 11 11Z"/>
+        <path class="moon-icon" d="M21 13.2A9 9 0 1 1 10.8 3a7.2 7.2 0 0 0 10.2 10.2Z"/>
       </svg>
     </button>
     <button type="button" class="tilt-toggle" id="tilt-toggle" hidden aria-label="感应光效" aria-pressed="false">
@@ -1261,12 +1272,8 @@
     const topbar = document.querySelector('.ui-topbar');
     const darkMode = window.matchMedia('(prefers-color-scheme: dark)');
     const themeButton = document.getElementById('theme-toggle');
-    const themeKey = 'sevnana.theme';
-    let preferredTheme;
-    const previewDay = /(?:^\?|&)forest=1(?:&|$)/.test(location.search);
-    try { preferredTheme = window.localStorage.getItem(themeKey); } catch {}
-    if (previewDay) preferredTheme = 'day';
-
+    const {previewDay, themeKey} = window.__portfolioTheme;
+    let preferredTheme = window.__portfolioTheme.choice;
     function updateNavTone() {
       const onPaper = track.classList.contains('show-cv');
       const night = preferredTheme ? preferredTheme === 'night' : darkMode.matches;
