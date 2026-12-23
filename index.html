@@ -9,10 +9,11 @@
   <meta name="description" content="谭加奇 · UX 设计师 / AI 产品方向 · 天津大学 2027届" />
   <link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/SarasaMonoSC-Regular.woff2" />
   <link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/SarasaMonoSC-SemiBold.woff2" />
-  <link rel="stylesheet" href="css/global.css?v=20261223-dark" />
+  <link rel="stylesheet" href="css/global.css?v=20261223-sun" />
   <link rel="stylesheet" href="css/board.css?v=20261223-sarasa" />
   <link rel="stylesheet" href="css/pages.css?v=20261222-lamp" />
   <link rel="stylesheet" href="css/sticker-index.css?v=20261223-period" />
+  <link rel="stylesheet" href="css/grove.css?v=2" />
   <!-- Preload critical assets in parallel with the HTML parse so the
        cylinder appears as soon as the JS runs. -->
   <link rel="preload" as="image" href="assets/loader/na8-frames.png" fetchpriority="high" />
@@ -45,13 +46,6 @@
   </section>
   <script>
     (() => {
-      if (/(?:^\?|&)forest=1(?:&|$)/.test(window.location?.search)) {
-        const daylight = document.createElement('link');
-        daylight.rel = 'stylesheet';
-        daylight.href = 'css/grove.css?v=1';
-        document.head.append(daylight);
-        document.documentElement.classList.add('forest');
-      }
       const loader = document.getElementById('room-loader');
       const fallback = document.getElementById('room-fallback');
       const projectLinks = document.getElementById('room-fallback-projects');
@@ -240,6 +234,12 @@
         
       </a>
     </div>
+    <button type="button" class="theme-toggle" id="theme-toggle" aria-label="切换日夜模式">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <g class="sun-icon"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+        <path class="moon-icon" d="M20.8 14.2A9 9 0 0 1 9.8 3.2a8.1 8.1 0 0 0 11 11Z"/>
+      </svg>
+    </button>
     <button type="button" class="tilt-toggle" id="tilt-toggle" hidden aria-label="感应光效" aria-pressed="false">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <g transform="rotate(18 12 12)">
@@ -1260,14 +1260,36 @@
 
     const topbar = document.querySelector('.ui-topbar');
     const darkMode = window.matchMedia('(prefers-color-scheme: dark)');
+    const themeButton = document.getElementById('theme-toggle');
+    const themeKey = 'sevnana.theme';
+    let preferredTheme;
+    const previewDay = /(?:^\?|&)forest=1(?:&|$)/.test(location.search);
+    try { preferredTheme = window.localStorage.getItem(themeKey); } catch {}
+    if (previewDay) preferredTheme = 'day';
+
     function updateNavTone() {
       const onPaper = track.classList.contains('show-cv');
+      const night = preferredTheme ? preferredTheme === 'night' : darkMode.matches;
       topbar.classList.toggle('on-paper', onPaper);
-      const worksTone = document.documentElement.classList.contains('forest') ? '#faf9df' : '#000000';
-      document.querySelector('meta[name="theme-color"]').content = onPaper ? (darkMode.matches ? '#000000' : '#fafaf8') : worksTone;
+      document.documentElement.classList.toggle('forest', !night);
+      document.documentElement.classList.toggle('night', night);
+      themeButton.title = night ? '切换到日间模式' : '切换到夜间模式';
+      themeButton.setAttribute('aria-label', themeButton.title);
+      document.querySelector('meta[name="theme-color"]').content = night ? '#000000' : onPaper ? '#fafaf8' : '#faf9df';
     }
+    themeButton.addEventListener('click', () => {
+      preferredTheme = document.documentElement.classList.contains('forest') ? 'night' : 'day';
+      try { window.localStorage.setItem(themeKey, preferredTheme); } catch {}
+      if (previewDay) {
+        const url = new URL(location.href);
+        url.searchParams.delete('forest');
+        try { history.replaceState(history.state, '', url); } catch {}
+      }
+      updateNavTone();
+    });
     if (darkMode.addEventListener) darkMode.addEventListener('change', updateNavTone);
     else darkMode.addListener?.(updateNavTone);
+    updateNavTone();
     // The same square glyphs move between a column and a row. Separate
     // horizontally first, then lower 加, so the two never cross in a resize.
     function signatureLayout(w, h, copyBottom) {
@@ -1838,6 +1860,6 @@
       if (!flatActive) window.__showRoomFallback?.();
     });
   </script>
-  <script src="js/motes.js?v=20261223-tilt"></script>
+  <script src="js/motes.js?v=20261223-sun"></script>
 </body>
 </html>

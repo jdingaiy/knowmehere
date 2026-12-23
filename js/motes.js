@@ -84,6 +84,102 @@
         }
       }
 
+      // The canopy stays in screen space. Only its widest opening follows
+      // the projected focus, including during the pole / gallery transition.
+      const daytime = () => document.documentElement.classList.contains('forest');
+      const flecks = Array.from({length:88}, () => ({
+        x:rng(), y:rng(), r:.012+.084*rng()**2, phase:rng()*Math.PI*2,
+        speed:.27+rng()*.38, angle:rng()*Math.PI, alpha:.13+rng()*.31
+      }));
+      let sunlight, aim;
+      function sunTextures() {
+        const disc = document.createElement('canvas');
+        disc.width=disc.height=192;
+        const g=disc.getContext('2d');
+        const glow=g.createRadialGradient(96,96,0,96,96,96);
+        glow.addColorStop(0,'#fffce8');
+        glow.addColorStop(.57,'#fffad8ef');
+        glow.addColorStop(.7,'#fff9d69a');
+        glow.addColorStop(.79,'#fff4c344');
+        glow.addColorStop(1,'#fff1b100');
+        g.fillStyle=glow;
+        g.fillRect(0,0,192,192);
+        // The ray widens and dissipates in the mist. Build the soft
+        // cross-section once, then shear the texture toward each pool.
+        const ray=document.createElement('canvas');
+        ray.width=ray.height=256;
+        const q=ray.getContext('2d');
+        const line=q.createLinearGradient(0,0,256,0);
+        for(const [x,a] of [[0,0],[.17,.11],[.42,.84],[.54,1],[.76,.31],[1,0]])
+          line.addColorStop(x,'rgba(255,250,213,'+a+')');
+        q.fillStyle=line;
+        for(let y=0;y<256;y++) {
+          const scale=.29+.71*y/256;
+          q.setTransform(scale,0,0,1,128*(1-scale),0);
+          q.fillRect(0,y,256,1);
+        }
+        q.resetTransform();
+        q.globalCompositeOperation='destination-in';
+        const fade=q.createLinearGradient(0,0,0,256);
+        fade.addColorStop(0,'#fff8');
+        fade.addColorStop(.41,'#fff');
+        fade.addColorStop(.78,'#fff9');
+        fade.addColorStop(1,'#fff0');
+        q.fillStyle=fade;
+        q.fillRect(0,0,256,256);
+        return {disc,ray};
+      }
+      function daylight(rect,power,t,elapsed) {
+        const {disc,ray}=sunlight ||= sunTextures();
+        const unit=Math.min(w,h), tilt=window.__lampTilt;
+        const dx=(tilt?.x||0)*.42, dy=(tilt?.y||0)*.42;
+        const x=rect.left+rect.width/2, y=rect.top+rect.height/2;
+        const radius=Math.min(unit*.49,Math.max(unit*.22,rect.width*.48));
+        if(!aim) aim={x,y,r:radius,a:power};
+        const blend=1-Math.exp(-elapsed/165);
+        if(rect.width && power>.01) {
+          aim.x+=(x-aim.x)*blend;
+          aim.y+=(y-aim.y)*blend;
+          aim.r+=(radius-aim.r)*blend;
+        }
+        aim.a+=(power-aim.a)*blend;
+        function shaft(cx,cy,size,alpha) {
+          ctx.save();
+          ctx.globalAlpha=alpha;
+          ctx.transform(1,0,.49,1,cx-cy*.49,0);
+          ctx.drawImage(ray,-size/2,0,size,cy+unit*.17);
+          ctx.restore();
+        }
+        function pool(cx,cy,r,angle,a) {
+          ctx.save();
+          ctx.globalAlpha=a;
+          ctx.translate(cx,cy);
+          ctx.rotate(angle);
+          ctx.drawImage(disc,-r,-r*.74,r*2,r*1.48);
+          ctx.restore();
+        }
+        const wind=Math.sin(t*.37)*unit*.016;
+        for (const [u,v,s,a] of [[.26,.69,.15,.15],[.49,.9,.3,.18],[.54,.84,.058,.24],[.87,.72,.19,.21],[.93,.66,.075,.16]])
+          shaft(w*u+dx+wind,h*v+dy,s*unit,a);
+        const count=w<600?46:flecks.length;
+        for(let i=0;i<count;i++) {
+          const f=flecks[i], phase=t*f.speed+f.phase;
+          const px=f.x*w+dx+unit*.018*Math.cos(phase), py=f.y*h+dy+unit*.012*Math.sin(phase);
+          const r=f.r*unit*(.91+.13*Math.sin(phase));
+          const a=f.alpha*(.77+.21*Math.cos(phase))*(px<w*.4?.53:1);
+          pool(px,py,r,f.angle,a);
+          if(i%3===0) pool(px+r*.53,py-r*.32,r*.66,f.angle+.6,a*.76);
+        }
+        const {x:cx,y:cy,r,a}=aim;
+        shaft(cx,cy,r*1.65,.38*a);
+        shaft(cx-r*.34,cy,r*.25,.36*a);
+        shaft(cx+r*.28,cy,r*.46,.23*a);
+        pool(cx,cy,r,-.48,.29*a);
+        pool(cx+r*.39,cy-r*.31,r*.61,.3,.19*a);
+        pool(cx-r*.5,cy+r*.13,r*.38,-.32,.24*a);
+        ctx.globalAlpha=1;
+      }
+
       let frame = 0, last = 0, time = 0, painted = false;
       function clear() {
         if (painted) ctx.clearRect(0,0,w,h);
@@ -92,23 +188,29 @@
       function blocked() {
         return motion.matches || document.hidden || loader?.isConnected ||
           document.body.classList.contains('modal-open') || track.classList.contains('show-cv') ||
-          panel.classList.contains('is-bridging');
+          (!daytime() && panel.classList.contains('is-bridging'));
       }
       function draw(now) {
         frame = 0;
         if (blocked()) return clear();
         if (now-last < 32) { frame=requestAnimationFrame(draw); return; }
-        time+=Math.min(now-last,80)*.001;
+        const elapsed=Math.min(now-last,80);
+        time+=elapsed*.001;
         last=now;
         const lamp = panel.classList.contains('show-index') ? strip :
           board.classList.contains('is-welcome') ? cover : pole;
         const style=getComputedStyle(lamp===cover ? welcome : lamp);
         const power=Number(style.opacity);
         clear();
-        if (power < .001 || style.visibility==='hidden') return;
+        const sun=daytime();
+        if (!sun && (power < .001 || style.visibility==='hidden')) return;
         const rect=lamp.getBoundingClientRect();
         if (!rect.width || !innerWidth || !innerHeight) return;
         if (innerWidth!==w || innerHeight!==h) fit();
+        if (sun) {
+          const changing=panel.classList.contains('is-bridging');
+          daylight(rect,changing ? 1 : power,time,elapsed);
+        } else aim=null;
         scatter(rect,power,time);
         painted = true;
         frame=requestAnimationFrame(draw);
@@ -123,7 +225,7 @@
         } else if (!frame) frame=requestAnimationFrame(draw);
       }
       const watch = new MutationObserver(wake);
-      for (const node of [document.body,track,panel,board,strip,room]) {
+      for (const node of [document.documentElement,document.body,track,panel,board,strip,room]) {
         watch.observe(node, {attributes:true,attributeFilter:node===room?['class','style']:['class'],
           childList:node===document.body});
       }

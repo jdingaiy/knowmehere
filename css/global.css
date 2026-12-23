@@ -783,9 +783,8 @@ body.modal-open .room-canvas {
 }
 
 /* Keep the stage and project artwork independent from the reading surfaces. */
-@media (prefers-color-scheme: dark) {
-  .app-panel-cv, body.cv-page, .ui-topbar.on-paper, #dl-btn,
-  .modal-overlay, .modal-close-btn {
+
+  html.night .app-panel-cv, html.night body.cv-page, html.night .ui-topbar.on-paper, html.night #dl-btn, html.night .modal-overlay, html.night .modal-close-btn {
     color-scheme: dark;
     --off: #000;
     --ink: #f5f5f5;
@@ -795,31 +794,30 @@ body.modal-open .room-canvas {
     --accent: #9585fc;
     color: var(--ink);
   }
-  .ui-topbar.on-paper.with-blur::before, .cv-page .ui-topbar.with-blur::before {
+  html.night .ui-topbar.on-paper.with-blur::before, html.night .cv-page .ui-topbar.with-blur::before {
     background: linear-gradient(#000c, transparent);
   }
   /* Match the blue of the original signature SVGs to the dark-mode accent. */
-  .cv-signature img, .cv-page .ui-logo img {
+  html.night .cv-signature img, html.night .cv-page .ui-logo img {
     filter: contrast(.4) brightness(1.5);
   }
-  .modal-overlay, .modal-overlay.ip-mode {
+  html.night .modal-overlay, html.night .modal-overlay.ip-mode {
     background: #000;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  #dl-btn, .modal-close-btn, .dp-demo-external {
+  html.night #dl-btn, html.night .modal-close-btn, html.night .dp-demo-external {
     background: rgb(34 34 37 / .88);
     box-shadow: inset 0 0 0 1px rgb(255 255 255 / .13);
     color: var(--ink);
   }
-  #dl-btn:hover, .modal-close-btn:hover, .dp-demo-external:hover {
+  html.night #dl-btn:hover, html.night .modal-close-btn:hover, html.night .dp-demo-external:hover {
     background: rgb(60 60 65 / .96);
   }
-  .dp-demo iframe {
+  html.night .dp-demo iframe {
     color-scheme: normal;
     box-shadow: 0 0 0 1px rgb(255 255 255 / .18);
   }
-}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

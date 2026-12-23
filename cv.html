@@ -6,8 +6,18 @@
   <title>简历 · 谭加奇</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
   <meta name="description" content="谭加奇的个人简历与联系方式 · UX 设计 / 产品经理 · 天津大学 2027 届" />
-  <link rel="stylesheet" href="css/global.css?v=20261223-dark" />
+  <link rel="stylesheet" href="css/global.css?v=20261223-sun" />
   <link rel="stylesheet" href="css/pages.css" />
+  <script>
+    const theme = matchMedia('(prefers-color-scheme: dark)');
+    function syncTheme() {
+      let choice;
+      try { choice = localStorage.getItem('sevnana.theme'); } catch {}
+      document.documentElement.classList.toggle('night', choice ? choice === 'night' : theme.matches);
+    }
+    syncTheme();
+    theme.addEventListener?.('change', syncTheme);
+  </script>
 </head>
 <body class="cv-page">
   <nav class="ui-topbar with-blur" role="navigation" aria-label="页面切换">

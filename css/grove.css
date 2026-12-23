@@ -1,42 +1,43 @@
-/* Opt-in daylight study. The backdrop stays put while the board changes. */
-.app-panel-works {
+/* Daylight. The backdrop stays put while the board changes. */
+html.forest .app-panel-works {
   isolation: isolate;
-  background: #d3dbaa;
+  background: #fffde9;
   --forest-ink: #1d2c20;
   --white: var(--forest-ink);
 }
-.app-panel-works::before, .app-panel-works::after {
+html.forest .app-panel-works::before, html.forest .app-panel-works::after {
   content: "";
   position: absolute;
   pointer-events: none;
   inset: -6%;
 }
-.app-panel-works::before {
+html.forest .app-panel-works::before {
   z-index: -1;
+  transition: opacity .65s cubic-bezier(.4,0,.2,1);
   background:
-    linear-gradient(106deg, #fffde2ad 0%, #fafbe860 35%, transparent 65%),
+    linear-gradient(106deg, #fffde2d9 0%, #fafce880 35%, transparent 65%),
     url("../assets/texture/grove.webp") center / 100% 100% no-repeat;
   filter: saturate(.72) blur(1.2vmax);
 }
-.app-panel-works .board-page {
-  background: linear-gradient(100deg, #fffce988, #fffde956 32%, transparent 60%);
+html.forest .app-panel-works .board-page {
+  background: transparent;
 }
-.app-panel-works::after {
+html.forest .app-panel-works::after {
   z-index: 10;
   inset: -10%;
   background: url("../assets/texture/canopy.webp") 70% 50% / cover no-repeat;
   mix-blend-mode: multiply;
   filter: blur(clamp(8px,1.1vmax,20px));
-  opacity: .21;
+  opacity: .13;
   mask-image: linear-gradient(110deg, #0006, #0003 30%, #000 68%);
   translate: var(--tilt-x,0px) var(--tilt-y,0px);
   transition: translate .45s ease-out, opacity .6s ease;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .app-track:not(.show-cv) .app-panel-works::after {
+  html.forest .app-track:not(.show-cv) .app-panel-works::after {
     animation: canopy-sway 19s ease-in-out infinite;
   }
-  .modal-open .app-panel-works::after {animation-play-state:paused!important}
+  html.forest .modal-open .app-panel-works::after {animation-play-state:paused!important}
 }
 @keyframes canopy-sway {
   0%,100% {transform:translate(-1%,0) rotate(-1deg)}
@@ -44,32 +45,61 @@
   64% {transform:translate(.1%,-1.5%) rotate(.2deg)}
   83% {transform:translate(1%,-.4%) scale(1.025)}
 }
-.ui-topbar:not(.on-paper), .feature-copy h1, .board-page .index-enter {color:#1d2c20}
-.ui-topbar:not(.on-paper) .ui-tab:not(.active) {opacity:.72}
-.feature-copy {color:#33402e}
-.welcome-next .name-jia, .welcome-next .name-qi {
+html.forest .ui-topbar:not(.on-paper), html.forest .feature-copy h1, html.forest .board-page .index-enter {color:#1d2c20}
+html.forest .ui-topbar:not(.on-paper) .ui-tab:not(.active) {opacity:.72}
+html.forest .feature-copy {color:#33402e}
+html.forest .welcome-next .name-jia, html.forest .welcome-next .name-qi {
   opacity:.95;
   filter: drop-shadow(1px 2px 1px #22301b35) drop-shadow(0 6px 20px #2b432736);
 }
-.name-reflection {
+html.forest .name-reflection {
   background: linear-gradient(124deg, #abb8af 3%, #fffef2 27%, #bdc6be 50%, #fcfff7 74%, #c1cab8);
 }
-.app-panel-works .stage-beam::before {display:none}
-.app-panel-works .stage-beam::after {
-  background: radial-gradient(ellipse closest-side, #fff6bf8c, #fffacf36 57%, transparent);
+html.forest .app-panel-works .stage-beam::before {display:none}
+html.forest .app-panel-works .stage-beam::after {
+  opacity: .33;
+  background: radial-gradient(ellipse closest-side, #fff6bfb0, #fffacf64 57%, transparent);
 }
-.welcome-light img {display:none}
-.app-panel-works .sticker-index {
-  background: linear-gradient(160deg, #fffff0a8, #f6fae1c9 65%, #fffdebc4);
+html.forest .welcome-light img {display:none}
+html.forest .app-panel-works .sticker-index {
+  background: transparent;
   color: var(--forest-ink);
 }
-.app-panel-works.show-index::after {opacity:.065}
-.sticker-index .index-caption, .index-sticker::after {color:#253322}
-.sticker-index #index-period:not(:empty) {color:#48563f}
-.sticker-index .index-category:not([aria-pressed=true]):enabled {opacity:.69}
-.sticker-index .index-scroll:has(.is-lit):not(.is-peeling) .index-sticker:not(.is-lit) span {filter:brightness(.96)}
+html.forest .app-panel-works.show-index::before {opacity:.46}
+html.forest .app-panel-works.show-index::after {opacity:.065}
+html.forest .lamp-motes {mix-blend-mode:screen}
+@media (prefers-reduced-motion:no-preference) {
+  html.forest .app-panel-works .stage-beam::after {opacity:0}
+}
+html.forest .sticker-index .index-caption, html.forest .index-sticker::after {color:#253322}
+html.forest .sticker-index #index-period:not(:empty) {color:#48563f}
+html.forest .sticker-index .index-category:not([aria-pressed=true]):enabled {opacity:.69}
+html.forest .sticker-index .index-scroll:has(.is-lit):not(.is-peeling) .index-sticker:not(.is-lit) span {filter:brightness(.96)}
 @media (max-aspect-ratio: 4/5) {
-  .app-panel-works::before {background-size:100% 100%, 135% 100%;background-position:50% 50%, 49% 50%}
-  .app-panel-works .board-page {background:linear-gradient(115deg,#fffde8bd 10%, #fffde854 44%, transparent 67%)}
-  .board-page:not(.is-welcome) .feature-copy {text-shadow:0 0 8px #fffde7}
+  html.forest .app-panel-works::before {background-size:100% 100%, 135% 100%;background-position:50% 50%, 49% 50%}
+  html.forest .app-panel-works::before {background-image:linear-gradient(120deg,#fffde8ed 7%, #fffde88c 46%, transparent 78%),url("../assets/texture/grove.webp")}
+  html.forest .board-page:not(.is-welcome) .feature-copy {text-shadow:0 0 8px #fffde7}
+}
+
+/* Keep both buttons clear of the tabs and phone safe area. */
+.ui-topbar .theme-toggle {
+  position: absolute;
+  right: max(calc(var(--header-left) - 8px), env(safe-area-inset-right,0px));
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: inherit;
+  background: transparent;
+  border: none;
+  border-radius: 50%;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: background .2s;
+}
+.theme-toggle svg { width: 22px; height: 22px; }
+.forest .sun-icon, .night .moon-icon { display: none; }
+.ui-topbar .tilt-toggle { right: calc(var(--header-left) + 36px); }
+@media (hover:hover) {
+  .theme-toggle:hover { background: rgb(128 128 128 / .16); }
 }
