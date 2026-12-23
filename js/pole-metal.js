@@ -46,13 +46,8 @@ export const spotGLSL = `
   uniform vec3 spotCenter, spotDirection;
   uniform float spotStrength, spotRadius;
   uniform bool leafMask;
-  uniform vec4 leafPose;
+  uniform vec4 leafPose, leafA, leafB, leafC;
   const vec3 lampTint = vec3(1.,.976,.933);
-  float mergeOpenings(float a, float b) {
-    // Round the join so the light has no crease between nearby openings.
-    float h = max(0.,.22-abs(a-b));
-    return min(a,b)-h*h/.88;
-  }
   float spotAt(vec3 point, vec3 normal) {
     vec3 ray = spotCenter + spotDirection * 8. - point;
     float depth = max(.5,dot(ray,spotDirection));
@@ -65,12 +60,16 @@ export const spotGLSL = `
       vec3 up = cross(spotDirection,right);
       vec2 uv = vec2(dot(offset,right),dot(offset,up)) * (8. / (depth * spotRadius));
       vec2 p = mat2(leafPose.x,-leafPose.y,leafPose.y,leafPose.x) * uv;
-      vec2 breath = leafPose.zw;
-      p += .062*sin(p.yx*6. + breath*.38) + .022*sin(p*10. - breath.yx*.6);
-      float a = length((p-vec2(-.285,.236))*vec2(.87,1.05)) / (.575+.015*breath.x);
-      float b = length((p-vec2(.455,.102))*vec2(1.12,.89)) / (.47+.014*breath.y);
-      float c = length((p-vec2(-.116,-.484))*vec2(.91,1.12)) / (.47-.011*breath.x-.009*breath.y);
-      cone = mergeOpenings(a,mergeOpenings(b,c));
+      // Warp the aperture in the light plane so its edges follow the
+      // surface. Keep a soft shadow between adjacent pools even at full size.
+      vec2 sway = leafPose.zw;
+      p += .073*sin(p.yx*5.8 + sway*.34) + .032*sin(p*11. - sway.yx*.67 + p.yx*3.);
+      float a = length((p-leafA.xy)*leafA.zw);
+      float b = length((p-leafB.xy)*leafB.zw);
+      float c = length((p-leafC.xy)*leafC.zw);
+      float first = min(a,min(b,c));
+      float second = min(max(a,b),max(min(a,b),c));
+      cone = first + max(0.,1.04-first)*(1.-smoothstep(.025,.36,second-first));
     }
     // A distinct inner pool and a much wider, faint penumbra. Sample
     // both in cone space so the footprint wraps around the cylinder.

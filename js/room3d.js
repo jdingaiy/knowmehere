@@ -9,14 +9,18 @@
  * return your model's (theta, y) -> world position/normal mapping.
  */
 import * as THREE from './three.module.js';
-import { createMetalMaterial, spotGLSL } from './pole-metal.js?v=shared-lamp';
+import { createMetalMaterial, spotGLSL } from './pole-metal.js?v=leaf-gaps';
 import { createPoleClamps } from './pole-clamps.js';
 
 
 const gsap = window.gsap;
 const reducedMotion = () => window.__motionReduced?.() ?? false;
 const stickerTimeUniform = { value: 0 };
-const SWEEP_SECONDS = 0.32;
+const SWEEP_SECONDS = 0.85;
+function startSweep(sticker,now) {
+  const start=sticker.mesh.material.uniforms.sweepStart;
+  if (now - start.value >= SWEEP_SECONDS) start.value=now;
+}
 const SWEEP_SLOPE = Math.tan(23 * Math.PI / 180);
 // Convert a 23° screen-space tilt to normalized sticker coordinates. The
 // weights sum to one, keeping both corners in the sweep on any aspect ratio.
@@ -171,6 +175,8 @@ function orbitRate(touch) {
   const turns = touch ? ORBIT_TOUCH_TURNS_PER_VIEW : ORBIT_TURNS_PER_VIEW;
   return Math.PI * 2 * turns / Math.max(touch ? 1 : 600, window.innerWidth);
 }
+// The forest follows drag, trackpad and inertia, without the phone crop offset.
+export function getOrbit() { return cameraAngle; }
 // A positive scroll delta carries the artwork to the left. Trackpads send
 // their own momentum, so do not add a second fling or snap to a project.
 export function rotatePole(pixels, touch = false) {
@@ -244,10 +250,47 @@ const spot = {
   spotStrength:{value:0},
   leafMask:{value:false},
   leafPose:{value:new THREE.Vector4(1,0,0,0)},
+  leafA:{value:new THREE.Vector4()},
+  leafB:{value:new THREE.Vector4()},
+  leafC:{value:new THREE.Vector4()},
 };
 const poleMat = createMetalMaterial(texLoader, spot, CLAMP_Y);
 const lightTarget = new THREE.Vector3();
-let lightTime = 0, leafAngle = 0;
+let lightTime = 0, leafAngle = 0, leafFocus, leafTurn = 0;
+const openings = [spot.leafA, spot.leafB, spot.leafC].map(({value},i)=>({
+  bounds:value, phase:i*2.1, rate:[.51,.72,.93][i]+Math.random()*.07,
+  radius:0, stretch:1, angle:0
+}));
+
+function updateOpenings(s,dt,still) {
+  // Pick one arrangement per focus, then interpolate it without reseeding
+  // during camera motion. The three clocks continue across focus changes.
+  if (leafFocus!==s) {
+    leafFocus=s;
+    leafTurn=(Math.random()-.5)*1.28;
+    const radii=[.47+Math.random()*.045,.395+Math.random()*.045,.31+Math.random()*.066];
+    for(const [i,opening] of openings.entries()) {
+      opening.targetRadius=radii.splice(Math.floor(Math.random()*radii.length),1)[0];
+      opening.targetStretch=.86+.3*Math.random();
+      opening.targetAngle=[2.52,.22,-1.74][i]+(Math.random()-.5)*.13;
+    }
+  }
+  const blend=still || !openings[0].radius ? 1 : 1-Math.exp(-dt/260);
+  leafAngle+=(leafTurn-leafAngle)*blend;
+  const t=stickerTimeUniform.value;
+  spot.leafPose.value.set(Math.cos(leafAngle),Math.sin(leafAngle),Math.sin(.49*t),Math.cos(.63*t));
+  for(const o of openings) {
+    o.radius+=(o.targetRadius-o.radius)*blend;
+    o.stretch+=(o.targetStretch-o.stretch)*blend;
+    o.angle+=(o.targetAngle-o.angle)*blend;
+    if(!still) o.phase+=dt*.001*o.rate;
+    const r=o.radius*(1+.027*Math.sin(o.phase));
+    const aspect=o.stretch+.017*Math.cos(o.phase*1.17);
+    const offset=.515+(.41-o.radius)*.35;
+    o.bounds.set(offset*Math.cos(o.angle),offset*Math.sin(o.angle),1/(r*aspect),aspect/r);
+  }
+}
+
 function updateLight(now) {
   const s = featuredSticker;
   const still = reducedMotion();
@@ -255,14 +298,7 @@ function updateLight(now) {
   lightTime = now;
   const power = spot.spotStrength;
   spot.leafMask.value = document.documentElement.classList.contains('forest');
-  if (spot.leafMask.value) {
-    // Rotate the aperture about the fixed lamp axis, never the lamp itself.
-    const target = s ? .62*Math.sin(s.y*1.8+s.theta) : 0;
-    leafAngle += (target-leafAngle)*(still ? 1 : 1-Math.exp(-dt/285));
-    const t = stickerTimeUniform.value;
-    spot.leafPose.value.set(Math.cos(leafAngle), Math.sin(leafAngle),
-      Math.sin(.67*t), Math.sin(.83*t+1.7));
-  }
+  if (spot.leafMask.value) updateOpenings(s,dt,still);
   const angle = cameraAngle + narrowYaw + entranceYaw;
   const facing = s && Math.abs(shortestAngleDelta(s.theta,angle)) < 1.15;
   const show = s && facing && s.appear>=1 && interactionsReady && !(dragging && dragMoved);
@@ -793,8 +829,7 @@ function stepFocus(now) {
     const goal = active ? 1-smooth01((rel-.86)/.34) : 0;
     if (!goal && !s.focus) continue;
     const u = s.mesh.material.uniforms;
-    if (!still && goal && !s.focus && now*.001-u.sweepStart.value > .45)
-      u.sweepStart.value = now*.001;
+    if (!still && goal && !s.focus) startSweep(s,now*.001);
     s.focusPhase = still ? goal : s.focusPhase + clamp(goal-s.focusPhase,-dt/215,dt/300);
     const f = smooth01(s.focusPhase);
     if (Math.abs(s.focus-f)<1e-6 && s.focusView===view && s.frameVersion===framing && s.motionStill===still) continue;
@@ -1000,13 +1035,7 @@ function onMove(e) {
     hoverY = viewY;
     hoverAngle = cameraAngle;
     hoverReadyAt = performance.now() + 75;
-    if (picked && !reducedMotion()) {
-      const uniforms = picked.mesh.material.uniforms;
-      const now = performance.now() * .001;
-      if (now - uniforms.sweepStart.value >= SWEEP_SECONDS) {
-        uniforms.sweepStart.value = now;
-      }
-    }
+    if (picked && !reducedMotion()) startSweep(picked,performance.now()*.001);
     return;
   }
   if (rotating && !rotateMoved) {
@@ -1162,7 +1191,7 @@ function onUp(e = {}, cancelled = false) {
   }
   // Repositioning stays flush. Only a click peels the sheet away.
   if (dragMoved && !cancelled && !reducedMotion()) {
-    released.mesh.material.uniforms.sweepStart.value = performance.now() * .001;
+    startSweep(released,performance.now()*.001);
   }
   dragging = null;
   } finally {

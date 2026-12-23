@@ -62,12 +62,12 @@
         return t*t*(3-2*t);
       }
       const wind = (n,span) => ((n+10)%span+span)%span-10;
-      function scatter(rect, light, t) {
+      function scatter(rect, light, t, turns) {
         const d = rect.width, cx = rect.left + d*.5, cy = rect.top + rect.height*.5;
         const length = Math.max(d*1.55,h*.95);
         for (let i=0;i<count;i++) {
           const p=motes[i], f=t*p.rate+p.phase;
-          const x=wind(p.x*(w+20)+t*p.dx+Math.sin(f)*7+Math.sin(t*.24+p.y*8)*11,w+20);
+          const x=wind((p.x-turns)*(w+20)+t*p.dx+Math.sin(f)*7+Math.sin(t*.24+p.y*8)*11,w+20);
           const y=wind(p.y*(h+20)+t*p.dy+Math.cos(f*.86)*6+Math.sin(t*.33+p.x*8)*8,h+20);
           // Unrotate the -21° shaft and use the same angular, side and
           // top falloff as .stage-beam::before. No dots in the black field.
@@ -93,15 +93,25 @@
         const field=sky.getContext('2d');
         if(!field) return ()=>{};
         const source=new Image();
-        let foliage, pixels, cols, rows, updated=-1;
+        let foliage, pixels, cols, rows, updated=-1, lastTurn=0;
         source.onload=()=>{
           const sample=document.createElement('canvas');
-          sample.width=576;
+          sample.width=768;
           sample.height=384;
           const reader=sample.getContext('2d');
           if(!reader) return;
           reader.drawImage(source,0,0,576,384);
-          foliage=reader.getImageData(0,0,576,384).data;
+          foliage=reader.getImageData(0,0,768,384).data;
+          // Extend the defocused photo into a seamless panorama. One camera
+          // revolution samples exactly one wrap, including during inertia.
+          for(let y=0;y<384;y++) {
+            const row=y*768*4;
+            for(let x=576;x<768;x++) {
+              const mix=ease(575,768,x);
+              for(let c=0;c<3;c++) foliage[row+4*x+c]=
+                foliage[row+4*575+c]*(1-mix)+foliage[row+c]*mix;
+            }
+          }
           grove.prepend(sky);
         };
         source.src='assets/texture/grove.webp';
@@ -109,14 +119,14 @@
         // Smooth, advected noise for uneven eddies. The low-resolution field
         // only moves the defocused forest, never text or the pole geometry.
         const grid=Float32Array.from({length:1024},()=>rng()*2-1);
-        function noise(x,y) {
+        function noise(x,y,mask=7) {
           const a=Math.floor(x), b=Math.floor(y);
           const u=ease(0,1,x-a), v=ease(0,1,y-b);
-          const i=a&31, j=(a+1)&31, top=(b&31)*32, bottom=((b+1)&31)*32;
+          const i=a&mask, j=(a+1)&mask, top=(b&31)*32, bottom=((b+1)&31)*32;
           return (1-v)*(grid[top+i]*(1-u)+grid[top+j]*u)+
             v*(grid[bottom+i]*(1-u)+grid[bottom+j]*u);
         }
-        function refract(t) {
+        function refract(t,turns) {
           const portrait=w/h<.8;
           const nx=portrait ? 112 : 208, ny=portrait ? 192 : 128;
           if(nx!==cols || ny!==rows) {
@@ -128,16 +138,16 @@
           for(let j=0;j<rows;j++) {
             const y=j/rows, v=y*(portrait ? 4.3 : 2.9);
             for(let i=0;i<cols;i++) {
-              const x=i/cols, u=x*(portrait ? 2.4 : 4.6);
+              const x=i/cols, u=x*(portrait ? 3.3 : 4.6)+8*turns;
               const a=noise(u-.13*t,v+.062*t);
               const b=noise(u+.38*a+13+.063*t,v-.105*t);
-              const curl=noise(2.35*u+b-.21*t,2.35*v+a+.11*t);
+              const curl=noise(2*u+b-.21*t,2.35*v+a+.11*t,15);
               const fog=ease(-.65,.85,a*.64+b*.48+curl*.28);
               const warp=.022+fog*.112;
               const sx=.5+(x-.5)*(portrait ? .66 : .89)+warp*(b+.42*curl);
               const sy=.5+(y-.5)*.89+warp*(.71*a-.41*curl);
-              const k=4*(Math.max(0,Math.min(575,Math.floor(sx*576)))+
-                Math.max(0,Math.min(383,Math.floor(sy*384)))*576);
+              const column=Math.floor(sx*576+turns*768+1536)%768;
+              const k=4*(column+Math.max(0,Math.min(383,Math.floor(sy*384)))*768);
               const r=foliage[k], green=foliage[k+1], blue=foliage[k+2];
               const luma=.3*r+.6*green+.1*blue;
               const n=j*cols+i;
@@ -151,9 +161,10 @@
           }
           field.putImageData(pixels,0,0);
         }
-        return t=>{
-          if(!foliage || t-updated<.062) return;
-          refract(t);
+        return (t,turns)=>{
+          if(!foliage || (turns===lastTurn && t-updated<.062)) return;
+          refract(t,turns);
+          lastTurn=turns;
           updated=t;
         };
       }
@@ -175,10 +186,11 @@
         last=now;
         if(innerWidth!==w || innerHeight!==h) fit();
         clear();
+        const turns=((window.__room?.getOrbit?.() || 0)/(2*Math.PI))%1;
         const forest=document.documentElement.classList.contains('forest');
         if(forest) {
           paintMist ||= makeMist();
-          paintMist(time);
+          paintMist(time,turns);
         }
         if(!panel.classList.contains('is-bridging')) {
           const lamp=panel.classList.contains('show-index') ? strip :
@@ -186,7 +198,7 @@
           const style=getComputedStyle(lamp===cover ? welcome : lamp);
           const power=Number(style.opacity);
           if(power>=.001 && style.visibility!=='hidden') {
-            scatter(lamp.getBoundingClientRect(),power,time);
+            scatter(lamp.getBoundingClientRect(),power,time,turns);
             painted=true;
           }
         }

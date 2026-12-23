@@ -1164,7 +1164,7 @@ function createFlatPole({canvas, projects, index, showFeature, open, blocked}) {
   window.addEventListener('room:cancelpointer', cancel);
   canvas.addEventListener('click', () => { if (!paused && !moved && !blocked() && !peel?.busy) index.show(true); });
   return {
-    playReveal, rotatePole,
+    playReveal, rotatePole, getOrbit: () => rotation,
     ready: Promise.all(pending),
     captureIndexPose(allowedIds) {
       if (peel?.busy || drag || !revealed) return null;

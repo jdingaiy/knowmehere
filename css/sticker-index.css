@@ -438,7 +438,7 @@ body.modal-open .ui-topbar * { pointer-events: none; }
   mask: var(--paper) center / contain no-repeat;
   background: linear-gradient(118deg, transparent 38%, #9d87ff 43%, #89e7ff 46%, #fff 49%,
     #fff6a1 52%, #ffacdd 56%, transparent 62%) 100% 50% / 380% 100%;
-  animation: print-glint .64s ease-out both;
+  animation: print-glint .85s linear both;
 }
 .is-print.print-revealed:not(.print-instant) .print-project.is-ready {
   animation: print-pop .39s cubic-bezier(.22,.76,.24,1) var(--delay) backwards;
