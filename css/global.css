@@ -158,7 +158,7 @@ body {
   z-index: -1;
 }
 
-/* Use the same tab metrics on the cover, pole, gallery and CV. */
+/* These three marks are the vector artwork from the header. */
 .ui-topbar.on-paper { color: #000; }
 .ui-logo, .ui-tab {
   position: relative;
@@ -181,17 +181,10 @@ body {
   align-items: center;
   gap: clamp(10px, 10px + (100vw - 320px) * 10 / 82, 32px);
 }
-.ui-tab {
-  text-decoration: none;
-  font-size: clamp(13.5px, 13.5px + (100vw - 320px) * 2.5 / 82, 16px);
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: .08em;
-  white-space: nowrap;
+.ui-tabs svg {
+  height: clamp(13.5px, 13.5px + (100vw - 320px) * 2.5 / 82, 16px);
+  width: auto;
 }
-/* Reserve the original 71px and 52px label widths at the 16px breakpoint. */
-.ui-tab[data-panel="works"] { min-width: 4.4375em; }
-.ui-tab[data-panel="cv"] { min-width: 3.25em; }
 /* The dark surfaces use brightness alone. The paper surface uses ink
    and the same blue as the CV's organisation names. */
 .ui-topbar:not(.on-paper) :is(.ui-logo,.ui-tab) { opacity: .56; }
