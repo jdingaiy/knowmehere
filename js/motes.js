@@ -87,10 +87,14 @@
       // The canopy stays in screen space. Only its widest opening follows
       // the projected focus, including during the pole / gallery transition.
       const daytime = () => document.documentElement.classList.contains('forest');
-      const flecks = Array.from({length:88}, () => ({
-        x:rng(), y:rng(), r:.012+.084*rng()**2, phase:rng()*Math.PI*2,
-        speed:.27+rng()*.38, angle:rng()*Math.PI, alpha:.13+rng()*.31
-      }));
+      // Renew each opening at zero opacity so nothing jumps between frames.
+      function leafGap() {
+        return {
+          x:rng(), y:rng(), r:.035+.097*rng(), phase:rng()*Math.PI*2,
+          angle:rng()*Math.PI, alpha:.075+rng()*.13, life:5+rng()*7
+        };
+      }
+      const flecks=Array.from({length:44},()=>({...leafGap(),age:rng()}));
       let sunlight, aim;
       function sunTextures() {
         const disc = document.createElement('canvas');
@@ -98,9 +102,9 @@
         const g=disc.getContext('2d');
         const glow=g.createRadialGradient(96,96,0,96,96,96);
         glow.addColorStop(0,'#fffce8');
-        glow.addColorStop(.57,'#fffad8ef');
-        glow.addColorStop(.7,'#fff9d69a');
-        glow.addColorStop(.79,'#fff4c344');
+        glow.addColorStop(.24,'#fffad8d2');
+        glow.addColorStop(.48,'#fff9d673');
+        glow.addColorStop(.74,'#fff4c323');
         glow.addColorStop(1,'#fff1b100');
         g.fillStyle=glow;
         g.fillRect(0,0,192,192);
@@ -146,7 +150,8 @@
         function shaft(cx,cy,size,alpha) {
           ctx.save();
           ctx.globalAlpha=alpha;
-          ctx.transform(1,0,.49,1,cx-cy*.49,0);
+          const slope=.48+.055*Math.sin(t*.24+size*.01);
+          ctx.transform(1,0,slope,1,cx-cy*slope,0);
           ctx.drawImage(ray,-size/2,0,size,cy+unit*.17);
           ctx.restore();
         }
@@ -158,25 +163,30 @@
           ctx.drawImage(disc,-r,-r*.74,r*2,r*1.48);
           ctx.restore();
         }
-        const wind=Math.sin(t*.37)*unit*.016;
-        for (const [u,v,s,a] of [[.26,.69,.15,.15],[.49,.9,.3,.18],[.54,.84,.058,.24],[.87,.72,.19,.21],[.93,.66,.075,.16]])
-          shaft(w*u+dx+wind,h*v+dy,s*unit,a);
-        const count=w<600?46:flecks.length;
+        const wind=unit*(.064*Math.sin(t*.33)+.028*Math.cos(t*.58));
+        shaft(w*.58+dx+wind,h*.82+dy,unit*.44,.08+.04*Math.cos(t*.42));
+        const count=w<600?24:flecks.length;
         for(let i=0;i<count;i++) {
-          const f=flecks[i], phase=t*f.speed+f.phase;
-          const px=f.x*w+dx+unit*.018*Math.cos(phase), py=f.y*h+dy+unit*.012*Math.sin(phase);
-          const r=f.r*unit*(.91+.13*Math.sin(phase));
-          const a=f.alpha*(.77+.21*Math.cos(phase))*(px<w*.4?.53:1);
-          pool(px,py,r,f.angle,a);
-          if(i%3===0) pool(px+r*.53,py-r*.32,r*.66,f.angle+.6,a*.76);
+          const f=flecks[i];
+          f.age+=elapsed*.001/f.life;
+          if(f.age>=1) Object.assign(f,leafGap(),{age:0});
+          const phase=t*.54+f.phase;
+          const px=f.x*w+dx+unit*(.054*Math.cos(phase)+.085*(f.age-.5));
+          const py=f.y*h+dy+unit*.04*Math.sin(phase*.81);
+          const r=f.r*unit*(1+.19*Math.sin(phase));
+          const a=f.alpha*Math.sin(Math.PI*f.age)**2*(px<w*.4?.48:1);
+          const angle=f.angle+.36*Math.sin(phase);
+          pool(px,py,r,angle,a);
+          pool(px+r*.61,py-r*.37,r*.72,angle+.78,a*.8);
         }
         const {x:cx,y:cy,r,a}=aim;
-        shaft(cx,cy,r*1.65,.38*a);
-        shaft(cx-r*.34,cy,r*.25,.36*a);
-        shaft(cx+r*.28,cy,r*.46,.23*a);
-        pool(cx,cy,r,-.48,.29*a);
-        pool(cx+r*.39,cy-r*.31,r*.61,.3,.19*a);
-        pool(cx-r*.5,cy+r*.13,r*.38,-.32,.24*a);
+        const sx=cx+r*(.19*Math.sin(t*.56)+.09*Math.cos(t*.91));
+        const sy=cy+r*.16*Math.cos(t*.45);
+        const exposure=a*(.83+.17*Math.cos(t*.72));
+        shaft(sx,sy,r*1.72,.16*exposure);
+        shaft(sx-r*.42+wind,sy,r*.54,.082*exposure);
+        pool(sx,sy,r*1.12,-.48,.135*exposure);
+        pool(sx+r*.37,sy-r*.22,r*.56,.3,.075*exposure);
         ctx.globalAlpha=1;
       }
 
@@ -211,7 +221,7 @@
           const changing=panel.classList.contains('is-bridging');
           daylight(rect,changing ? 1 : power,time,elapsed);
         } else aim=null;
-        scatter(rect,power,time);
+        scatter(rect,sun ? power*.36 : power,time);
         painted = true;
         frame=requestAnimationFrame(draw);
       }
