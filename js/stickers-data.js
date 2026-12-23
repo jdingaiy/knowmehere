@@ -17,8 +17,10 @@ const STICKERS_DATA = [
     subtitle: 'AI 搜索体验升级',
     period: '2026.11',
     feature: {
-      subtitle: '知乎 AI 搜索体验升级',
-      description: '把知乎 AI 搜索和看山串起来。用户可以在综合页读 AI 回答、对照社区经验，有了更具体的问题，再接着问看山。'
+      title: '知乎AI搜索体验升级',
+      cover: 'assets/feature/kanshan.webp',
+      subtitle: 'AI 搜索与知乎看山品牌统一',
+      description: '将知乎AI搜索能力与 AI 看山整合。用户可以在综合搜索页直接阅读 AI 回答，继续浏览社区经验，也可以围绕当前问题向看山追问。'
     },
     description: '在知乎搜「AI 眼镜值得买吗」，有人想先看结论，有人想对照真实体验，还有人想结合预算继续问。我负责这次搜索体验升级，从入口实验、结果页布局和回答排版，到把当前问题带进看山继续聊。',
     role: '整体体验设计',
@@ -76,6 +78,7 @@ const STICKERS_DATA = [
   {
     id: 'zhihu-circle-ai',
     feature: {
+      cover: 'assets/feature/zhihu-circle-ai.webp',
       subtitle: '给圈子配一位 AI 管理员',
       description: '主理人可以定制管理员的形象和回复风格，选择让它参与评论、加精或处理低质内容，也能回看每次操作。',
     },
@@ -128,6 +131,7 @@ const STICKERS_DATA = [
   {
     id: 'ikea-aigc',
     feature: {
+      cover: 'assets/feature/ikea-aigc.webp',
       subtitle: '为宜家商品制作 AI 视频',
       description: '把脚本、画面和视频生成串在一条工作流程里。设计师能套用品牌预设，逐步调整内容，给更多商品配上视频。',
     },
@@ -178,6 +182,7 @@ const STICKERS_DATA = [
   {
     id: 'ikea-guide',
     feature: {
+      cover: 'assets/feature/ikea-guide.webp',
       subtitle: '门店里的 AI 购物助手',
       description: '在宜家门店，顾客可以直接问两款商品有什么区别，看参数对比，再跟着货架指引找到想买的那一款。',
     },

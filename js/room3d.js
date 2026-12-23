@@ -47,6 +47,15 @@ function clearHover() {
   heldPreview = hoveredSticker = null;
   if (renderer) container.style.cursor = '';
 }
+function clearOutsidePreview() {
+  const current = heldPreview;
+  if (current?.data.category !== 'vibe') return clearHover();
+  // Clicking into the live demo blurs the parent. Give Safari a frame to
+  // transfer focus, and keep the demo mounted if the keyboard resizes it.
+  requestAnimationFrame(() => {
+    if (heldPreview === current && document.activeElement?.id !== 'feature-demo-frame') clearHover();
+  });
+}
 function featureSticker(entry) {
   if (!entry || featuredSticker === entry) return;
   featuredSticker = entry;
@@ -79,7 +88,7 @@ const CFG = {
   poleRadius: 4.2,
   poleHeight: 50,     // extend the metal past both tangents on tall phone screens
   poleSegments: 256,
-  viewYRange: 6.55,     // short lead-in and run-out around the project prints
+  viewYRange: 4.95,     // short lead-in and run-out around the project prints
   camZDefault: 14,
 };
 // Keep high-DPI desktop rendering crisp without paying for a full 2x backing
@@ -92,9 +101,10 @@ let rotating = null;   // pointer samples + velocity during a drag-the-pole gest
 let viewY = CFG.viewYRange;         // vertical pan offset (scroll / swipe)
 let cameraAngle = 0;   // user-controlled orbit, independent of framing
 let cameraTravel = 1;
-const CLAMP_Y = 8.46;
+const CLAMP_Y = 6.86;
 let rightSlope = 0, framing = 0;
 let entranceYaw = 0, entranceAt = null, readySent = false;
+const COVER_EXIT_MS = 640;
 let coverTurn = null;
 export function atPoleStart() {
   return viewY >= CFG.viewYRange - .01 && (panTarget == null || panTarget >= CFG.viewYRange - .01);
@@ -160,7 +170,7 @@ function tweenViewY(target, ms) {
 }
 
 // On narrow screens the stickers are close together. Give each description
-// about 130 CSS pixels of travel, even when the projection is much smaller.
+// about 120 CSS pixels of travel, even when the projection is much smaller.
 function unitsPerPixel() {
   const depth = Math.hypot(camera.position.x, camera.position.z) - CFG.poleRadius;
   const units = 2 * depth * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, container.clientHeight);
@@ -513,9 +523,25 @@ function updateFeather(remaining) {
   feather.style.setProperty('--edge-progress', String(next));
   featherProgress = next;
 }
+// Demo and product columns have different widths on phones. Slide the
+// projection itself so raycasts, the lamp and the index keep the same pose.
+let reframe = null;
+function projectPole(w, h, focal, offset) {
+  rightSlope = (w * .475 + offset) / focal;
+  framing++;
+  camera.setViewOffset(w, h, offset, 0, w, h);
+}
+function stepReframe(now) {
+  if (!reframe) return;
+  const {w,h,focal,from,to,start} = reframe;
+  const t = reducedMotion() ? 1 : smooth01((now - start) / 200);
+  projectPole(w, h, focal, from + (to - from) * t);
+  if (t === 1) reframe = null;
+}
+
 // Match the artwork scale of the reference print. Keep its width responsive while limiting the empty metal before/after the stack.
 // The camera always moves linearly, including between two project captions.
-function framePole(w, h) {
+function framePole(w, h, animateShift = false) {
   narrowYaw = clamp((650 - w) * .32 / 248, 0, .38);
   const bounds = container.getBoundingClientRect();
   const frame = container.querySelector('.pole-frame').getBoundingClientRect();
@@ -523,11 +549,13 @@ function framePole(w, h) {
   const focal = frame.height * h / bounds.height * 2745 / 5760;
   const pxPerUnit = focal / (CFG.camZDefault - CFG.poleRadius);
   cameraTravel = 1 - Math.min(.44, h*.36 / (2*CFG.viewYRange*pxPerUnit));
-  rightSlope = (w*.975 - cx)/focal;
-  framing++;
   cameraTravel = Math.max(cameraTravel, (CLAMP_Y + .49 - .476*h/pxPerUnit) / CFG.viewYRange);
   camera.fov = 2 * Math.atan(h / (2*focal)) * 180 / Math.PI;
-  camera.setViewOffset(w, h, w / 2 - cx, 0, w, h);
+  const to = w / 2 - cx;
+  const from = camera.view?.offsetX ?? to;
+  reframe = animateShift && !isPaused && !reducedMotion() && Math.abs(to - from) > .1
+    ? {w,h,focal,from,to,start:performance.now()} : null;
+  if (!reframe) projectPole(w, h, focal, to);
 }
 
 function baseCam() {
@@ -772,17 +800,18 @@ function defaultLayout(d, i) {
       : (iy * 2 - 1) * (CFG.viewYRange * 0.34);
     return { theta, y };
   }
-  // Assign slots in the shared reading order, without leaving gaps for hidden projects.
+  // Stagger the cut edges, keeping a little extra room for the tall
+  // Shopping Buddy and AI Bot prints in the right-hand lane.
   const slots = [
-    { theta:  .19,  y:  6.08 },
-    { theta: -.32,  y:  4.92 },
-    { theta:  .36,  y:  3.31 },
-    { theta: -.255, y:  1.78 },
-    { theta:  .29,  y:   .19 },
-    { theta: -.32,  y: -1.43 },
-    { theta:  .27,  y: -3.01 },
-    { theta: -.26,  y: -4.54 },
-    { theta:  .24,  y: -6.08 },
+    { theta:  .19, y:  4.48 },
+    { theta: -.32, y:  3.50 },
+    { theta:  .34, y:  2.14 },
+    { theta: -.25, y:  1.19 },
+    { theta:  .28, y:   .11 },
+    { theta: -.31, y: -1.08 },
+    { theta:  .28, y: -2.45 },
+    { theta: -.28, y: -3.47 },
+    { theta:  .26, y: -4.50 },
   ];
   return slots[i] || {
     theta: i % 2 ? .23 : -.24,
@@ -839,7 +868,10 @@ function stepFocus(now) {
     if (!goal && !s.focus) continue;
     const u = s.mesh.material.uniforms;
     if (!still && goal && !s.focus) startSweep(s,now*.001);
-    s.focusPhase = still ? goal : s.focusPhase + clamp(goal-s.focusPhase,-dt/215,dt/300);
+    // On the cropped phone layout, keep the sheet in view as the pole
+    // turns out. Ease it back onto the metal along with the exit.
+    const release = coverTurn?.leaving ? COVER_EXIT_MS : 215;
+    s.focusPhase = still ? goal : s.focusPhase + clamp(goal-s.focusPhase,-dt/release,dt/300);
     const f = smooth01(s.focusPhase);
     if (Math.abs(s.focus-f)<1e-6 && s.focusView===view && s.frameVersion===framing && s.motionStill===still) continue;
     s.focusView = view;
@@ -919,13 +951,18 @@ function bindEvents() {
     if (rotating || dragging?._touch) onUp({}, true);
   });
   window.addEventListener('blur', () => {
-    clearHover();
+    clearOutsidePreview();
     if (dragging || rotating) onUp({}, true);
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && (dragging || rotating)) onUp({}, true);
   });
   window.addEventListener('resize', onResize);
+  window.addEventListener('room:reframe', () => {
+    if (container.classList?.contains('is-print')) return;
+    const w = container.clientWidth, h = container.clientHeight;
+    if (w && h) framePole(w, h, true);
+  });
   el.addEventListener('pointerleave', () => { hoveredSticker = null; });
   // The page owns wheel navigation across the pole and the index.
 }
@@ -1426,7 +1463,7 @@ function onResize() {
   if (container.classList?.contains('is-print')) return;
   const w = container.clientWidth, h = container.clientHeight;
   if (!w || !h) return;
-  clearHover();
+  clearOutsidePreview();
   framePole(w, h);
   sizeRoomBuffer(w, h);
   if (isPaused) {baseCam(); renderOnce();}
@@ -1450,6 +1487,7 @@ function animate() {
   stepAppears();
   stepDragFollow();
   syncFeature(now);
+  stepReframe(now);
   stepFocus(now);
   updateLight(now);
   baseCam();
@@ -1478,11 +1516,11 @@ export function resume() {
 
 /* ============ STORAGE / UTILS ============ */
 function savePos(id, theta, y) {
-  try { localStorage.setItem('skP11_' + id, JSON.stringify({ theta, y })); } catch (e) {}
+  try { localStorage.setItem('skP12_' + id, JSON.stringify({ theta, y })); } catch (e) {}
 }
 function loadPos(id) {
   // Earlier layouts have different neighbours and spacing. Leave their saved positions intact.
-  try { const r = localStorage.getItem('skP11_' + id); return r ? JSON.parse(r) : null; } catch (e) { return null; }
+  try { const r = localStorage.getItem('skP12_' + id); return r ? JSON.parse(r) : null; } catch (e) { return null; }
 }
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 function shortestAngleDelta(target, start) {
@@ -1555,7 +1593,7 @@ function stepAppears() {
   if (coverTurn) {
     const {leaving, from, start} = coverTurn;
     const target = leaving ? Math.min(from, -.45) : 0;
-    const t = reducedMotion() ? 1 : smooth01((now-start) / (leaving ? 640 : 460));
+    const t = reducedMotion() ? 1 : smooth01((now-start) / (leaving ? COVER_EXIT_MS : 460));
     entranceYaw = from + (target-from)*t;
     if (leaving) return;
     if (t >= 1) { coverTurn=null; interactionsReady=true; }

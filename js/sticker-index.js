@@ -321,9 +321,9 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
   window.addEventListener('blur', clearTouches);
   document.addEventListener('visibilitychange', () => { if (document.hidden) clearTouches(); });
 
-  // Both controls sit over the canvas. Pass swipes through to the same
+  // These controls sit over the canvas. Pass swipes through to the same
   // camera while leaving an unmoved tap (and keyboard activation) alone.
-  for (const control of [enter, board.querySelector('#feature-preview')]) {
+  for (const control of [enter, board.querySelector('#feature-preview'), board.querySelector('#feature-open')]) {
     if (!control) continue;
     let drag, swiped = false;
     control.addEventListener('pointerdown', e => {
@@ -951,7 +951,7 @@ function createFlatPole({canvas, projects, index, showFeature, open, blocked}) {
   const last = projects.length - 1;
   const feather = canvas.querySelector('.pole-feather');
   // Match the 3D camera's travel even as new work is added.
-  const range = 6.55, bandY = 8.46;
+  const range = 4.95, bandY = 6.86;
   const perProject = 2 * range * 108 / Math.max(1, last);
   const peel = createFlatPole.makePeel?.(canvas,canvas);
   window.addEventListener('room:detailclosed', () => peel?.restore());
@@ -1050,7 +1050,7 @@ function createFlatPole({canvas, projects, index, showFeature, open, blocked}) {
   // The non-WebGL poster repeats the paper on each half turn. Foreshorten
   // the sheets at the tangents so the wrap never shows a mirrored image.
   function angleAt(i) {
-    const initial = Math.asin(((i % 2 ? .11 : -.16) - inset) / .46);
+    const initial = Math.asin(((i % 2 ? -.22 : .15) - inset) / .46);
     const angle = initial - rotation;
     return angle - Math.PI * Math.round(angle / Math.PI);
   }

@@ -6,6 +6,7 @@ STICKERS_DATA.push(
   {
     id: 'sixteen',
     feature: {
+      cover: 'assets/feature/sixteen.webp',
       subtitle: '小红书健康打卡体验',
       description: '重新设计打卡日历和 AI 引导，让用户知道今天要做什么。完成后，用一张贴纸记录进度，回顾自己的坚持。',
     },
