@@ -45,6 +45,13 @@
   </section>
   <script>
     (() => {
+      if (/(?:^\?|&)forest=1(?:&|$)/.test(window.location?.search)) {
+        const daylight = document.createElement('link');
+        daylight.rel = 'stylesheet';
+        daylight.href = 'css/grove.css?v=1';
+        document.head.append(daylight);
+        document.documentElement.classList.add('forest');
+      }
       const loader = document.getElementById('room-loader');
       const fallback = document.getElementById('room-fallback');
       const projectLinks = document.getElementById('room-fallback-projects');
@@ -1256,7 +1263,8 @@
     function updateNavTone() {
       const onPaper = track.classList.contains('show-cv');
       topbar.classList.toggle('on-paper', onPaper);
-      document.querySelector('meta[name="theme-color"]').content = onPaper && !darkMode.matches ? '#fafaf8' : '#000000';
+      const worksTone = document.documentElement.classList.contains('forest') ? '#faf9df' : '#000000';
+      document.querySelector('meta[name="theme-color"]').content = onPaper ? (darkMode.matches ? '#000000' : '#fafaf8') : worksTone;
     }
     if (darkMode.addEventListener) darkMode.addEventListener('change', updateNavTone);
     else darkMode.addListener?.(updateNavTone);
