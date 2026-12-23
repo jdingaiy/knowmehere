@@ -62,7 +62,7 @@
   left:50%;
   transform:translateX(-50%);
   color:rgb(255 255 255 / .78);
-  font:400 13px/18px -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
+  font:400 13px/18px var(--font);
   font-variant-numeric:tabular-nums;
   letter-spacing:.04em;
   white-space:nowrap;
@@ -384,7 +384,7 @@
   margin-left:var(--margin);
   margin-top:max(72px + env(safe-area-inset-top,0px), min(26dvh, 14.18764dvh + 58.958 * var(--fluid-unit)));
   width:min(505px, 100% - 2 * var(--margin));
-  font:400 12px/1.6 "PingFang SC",var(--font);
+  font:400 12px/1.6 var(--font);
   letter-spacing:.1em;
   opacity:0;
   transition:opacity .28s ease;

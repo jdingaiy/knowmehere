@@ -1,8 +1,23 @@
-/* The requested face is resolved locally, with system CJK fallback. */
+/* Sarasa Mono SC 1.0.44, local web subsets. License in assets/fonts/OFL.txt. */
 @font-face {
-  font-family: "FZJunHeiS-B-GB";
-  src: local("FZJunHeiS-B-GB"), local("FZJunHeiS-B");
-  font-weight: 100 900;
+  font-family: "Sarasa Mono SC";
+  src: url("../assets/fonts/SarasaMonoSC-Regular.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Sarasa Mono SC";
+  src: url("../assets/fonts/SarasaMonoSC-SemiBold.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Sarasa Mono SC";
+  src: url("../assets/fonts/SarasaMonoSC-Bold.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 700;
   font-display: swap;
 }
 :root {
@@ -21,7 +36,7 @@
   --cat-studio:    #8a7248;
   --cat-illus:     #8a4ab4;
 
-  --font: 'FZJunHeiS-B-GB', 'PingFang SC', -apple-system, BlinkMacSystemFont, system-ui, 'Microsoft YaHei', sans-serif;
+  --font: 'Sarasa Mono SC', ui-monospace, 'SFMono-Regular', Consolas, 'PingFang SC', 'Microsoft YaHei', monospace;
   --font-d: var(--font);
   /* One CSS pixel of progress between the 402 and 1280 artboards.
      Keep the units as lengths so no CSS length/length division is needed. */
@@ -45,8 +60,10 @@ html {
   touch-action: none;
   overscroll-behavior: none;
 }
+button, input, select, textarea { font-family: inherit; }
 body {
   font-family: var(--font);
+  font-variant-ligatures: none;
   background: #000;
   color: var(--ink);
   height: 100%;
@@ -141,7 +158,7 @@ body {
   z-index: -1;
 }
 
-/* These three marks are the vector artwork from the header. */
+/* Use the same tab metrics on the cover, pole, gallery and CV. */
 .ui-topbar.on-paper { color: #000; }
 .ui-logo, .ui-tab {
   position: relative;
@@ -164,10 +181,16 @@ body {
   align-items: center;
   gap: clamp(10px, 10px + (100vw - 320px) * 10 / 82, 32px);
 }
-.ui-tabs svg {
-  height: clamp(13.5px, 13.5px + (100vw - 320px) * 2.5 / 82, 16px);
-  width: auto;
+.ui-tab {
+  font-size: clamp(13.5px, 13.5px + (100vw - 320px) * 2.5 / 82, 16px);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: .08em;
+  white-space: nowrap;
 }
+/* Reserve the original 71px and 52px label widths at the 16px breakpoint. */
+.ui-tab[data-panel="works"] { min-width: 4.4375em; }
+.ui-tab[data-panel="cv"] { min-width: 3.25em; }
 /* The dark surfaces use brightness alone. The paper surface uses ink
    and the same blue as the CV's organisation names. */
 .ui-topbar:not(.on-paper) :is(.ui-logo,.ui-tab) { opacity: .56; }
