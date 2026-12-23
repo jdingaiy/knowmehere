@@ -44,7 +44,7 @@
   --short-unit: clamp(0px, (600px - 100dvh) / 220, 1px);
   --header-left: max(16px + 16 * var(--fluid-unit), env(safe-area-inset-left, 0px));
 
-  --nav-h: 0px; /* no nav bar */
+  --topbar-height: calc(76px - 20 * var(--short-unit) + env(safe-area-inset-top, 0px));
   --r: 12px;
 }
 
@@ -136,7 +136,7 @@ body {
 .ui-topbar {
   position: fixed;
   top: 0; left: 0; right: 0;
-  height: calc(76px - 20 * var(--short-unit) + env(safe-area-inset-top, 0px));
+  height: var(--topbar-height);
   padding: env(safe-area-inset-top, 0px) 0 0 var(--header-left);
   color: white;
   z-index: 950;

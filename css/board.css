@@ -207,7 +207,7 @@
   position:absolute;
   left:var(--inset);
   width:min(32rem, var(--pole-left) - 2 * var(--inset));
-  top:calc(76px - 20 * var(--short-unit) + env(safe-area-inset-top,0px));
+  top:var(--topbar-height);
   bottom:max(var(--row-gap), env(safe-area-inset-bottom,0px));
   /* Keep the bottom fade and the moving clamps behind the readable card. */
   z-index:6;
@@ -215,7 +215,7 @@
   grid-template:minmax(0,1fr) auto auto / minmax(0,1fr);
   row-gap:var(--row-gap);
   color:rgb(255 255 255 / .75);
-  font-family:'PingFang SC', 'Microsoft YaHei', var(--font);
+  font-family:var(--font);
   font-size:calc(12px + 4 * var(--type-unit));
   line-height:var(--line);
   overflow-wrap:break-word;
@@ -333,6 +333,21 @@
   display:block;
   transform-origin:top left;
   transform:scale(var(--demo-scale, .442786));
+}
+@media (min-width:721px) {
+  /* The first grid row fills the space between the tabs and the caption. */
+  .has-inline-demo .feature-copy {
+    top:calc(var(--topbar-height) + 48px);
+    --media-inset:0px;
+  }
+  .feature-demo {
+    height:100%;
+    width:auto;
+    max-width:100%;
+  }
+  /* A tall split-screen window can reach the column width first. Let the
+     embedded page use the extra height without stretching its contents. */
+  .feature-demo iframe { height:calc(100% / var(--demo-scale, .442786)); }
 }
 @media (max-height:460px), (max-width:359px) {
   .feature-copy h1 {font-size:17px;line-height:23px}
