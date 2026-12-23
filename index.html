@@ -9,11 +9,11 @@
   <meta name="description" content="谭加奇 · UX 设计师 / AI 产品方向 · 天津大学 2027届" />
   <link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/SarasaMonoSC-Regular.woff2" />
   <link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/SarasaMonoSC-SemiBold.woff2" />
-  <link rel="stylesheet" href="css/global.css?v=20261223-demo-fill" />
-  <link rel="stylesheet" href="css/board.css?v=20261223-demo-fill" />
+  <link rel="stylesheet" href="css/global.css?v=20261223-illustrations" />
+  <link rel="stylesheet" href="css/board.css?v=20261223-illustrations" />
   <link rel="stylesheet" href="css/pages.css?v=20261222-lamp" />
-  <link rel="stylesheet" href="css/sticker-index.css?v=20261223-order" />
-  <link rel="stylesheet" href="css/grove.css?v=14" />
+  <link rel="stylesheet" href="css/sticker-index.css?v=20261223-illustrations" />
+  <link rel="stylesheet" href="css/grove.css?v=15" />
   <!-- Preload critical assets in parallel with the HTML parse so the
        cylinder appears as soon as the JS runs. -->
   <link rel="preload" as="image" href="assets/loader/na8-frames.png" fetchpriority="high" />
@@ -54,11 +54,14 @@
       try { preferredTheme = window.localStorage.getItem(themeKey); } catch {}
       if (previewDay) preferredTheme = 'day';
 
-      const narrow = window.matchMedia?.('(max-width: 720px)');
-      const darkMode = window.matchMedia?.('(prefers-color-scheme: dark)');
-      // Narrow screens always follow the system, including the loading frame.
-      const useNight = choice => (narrow?.matches || !choice) ? !!darkMode?.matches : choice === 'night';
-      window.__portfolioTheme = {previewDay, themeKey, choice:preferredTheme, narrow, darkMode, useNight};
+      // Only the switch's visibility depends on window width. An iPad with
+      // a desktop user agent still follows the system, even with a trackpad.
+      const {userAgent, userAgentData, maxTouchPoints} = window.navigator || {};
+      const mobile = !!userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobile/i.test(userAgent)
+        || (/Macintosh/i.test(userAgent) && maxTouchPoints > 1);
+      const darkMode = mobile && window.matchMedia?.('(prefers-color-scheme: dark)');
+      const useNight = choice => mobile ? !!darkMode?.matches : choice === 'night';
+      window.__portfolioTheme = {previewDay, themeKey, choice:preferredTheme, mobile, darkMode, useNight};
       const night = useNight(preferredTheme);
       document.documentElement?.classList.toggle('forest', !night);
       document.documentElement?.classList.toggle('night', !!night);
@@ -502,7 +505,7 @@
   <script src="js/stickers-private.js?v=20261223-folio"></script>
   <!-- Keep GSAP local so interface animations do not depend on a third-party CDN. -->
   <script src="js/gsap.min.js"></script>
-  <script src="js/sticker-index.js?v=20261223-folio"></script>
+  <script src="js/sticker-index.js?v=20261223-illustrations"></script>
 
   <!-- modal + UI logic (non-module) -->
   <script>
@@ -1159,14 +1162,14 @@
       period.replace(/(\d{4})\.(\d{2})/g, (_,year,month) => monthNames[Number(month)-1] + ' ' + year);
     let featureFade, previewProject;
 
-    // Product previews have their own artwork. The full reader still opens
-    // on page one, and illustration families keep their original contact sheet.
+    // Only the detail reader uses the illustrated case-study pages.
     function featurePages(project) {
+      if (project.ipName) {
+        return window.__ipManifest?.ips?.find(ip => ip.name === project.ipName)?.stickers || [];
+      }
       if (project.feature?.cover) return [project.feature.cover];
       if (inlineDemoUrl(project)) return [];
-      const ip = project.ipName && window.__ipManifest?.ips?.find(item => item.name === project.ipName);
-      const cover = (ip || project).longImages?.[0];
-      return cover ? [cover] : ip?.stickers?.slice(0,6) || [project.sticker];
+      return [project.longImages?.[0] || project.sticker];
     }
     // Fetch every page at exactly the resolution the reader will select.
     // Fully decode the navigation artwork, but let the browser discard decoded
@@ -1181,10 +1184,11 @@
       ['assets/logo.svg','assets/texture/satin-zinc.webp','assets/category/product.svg',
         'assets/category/illustration.svg','assets/category/vibe.svg'].forEach(add);
       motionEffects.forEach(effect => add(effect.src));
-      for (const project of [...projectItems, ...illustrations]) {
+      for (const project of projectItems) {
         add(project.sticker);
         for (const page of featurePages(project)) add(encodeURI(detailMobilePreviewSource(page)));
       }
+      for (const illustration of illustrations) add(illustration.sticker);
       const collections = window.__ipManifest?.ips || [];
       for (const ip of collections) (ip.stickers || []).forEach(path => add(encodeURI(path)));
       for (const group of [...projectItems, ...collections]) {
@@ -1286,13 +1290,17 @@
       const label = '查看' + featureTitle.textContent + '详情';
       featurePreview.setAttribute('aria-label', label);
       featureOpen.setAttribute('aria-label', label);
-      featurePreview.classList.toggle('is-sheet',pages.length > 1);
+      featurePreview.classList.toggle('is-sticker-set', !!project.ipName);
       const images = pages.filter(Boolean).map(src => {
         const img = document.createElement('img');
         img.alt = '';
         img.draggable = false;
         img.decoding = 'async';
-        img.onerror = () => { img.onerror = null; img.src = project.sticker; };
+        img.onerror = () => {
+          if (project.ipName) return img.remove();
+          img.onerror = null;
+          img.src = project.sticker;
+        };
         img.src = encodeURI(detailMobilePreviewSource(src));
         return img;
       });
@@ -1339,7 +1347,8 @@
 
     const topbar = document.querySelector('.ui-topbar');
     const themeButton = document.getElementById('theme-toggle');
-    const {previewDay, themeKey, narrow, darkMode, useNight} = window.__portfolioTheme;
+    const {previewDay, themeKey, mobile, darkMode, useNight} = window.__portfolioTheme;
+    themeButton.hidden = mobile;
     let preferredTheme = window.__portfolioTheme.choice;
     function updateNavTone() {
       const onPaper = track.classList.contains('show-cv');
@@ -1352,7 +1361,7 @@
       document.querySelector('meta[name="theme-color"]').content = night ? '#000000' : onPaper ? '#fafaf8' : '#faf9df';
     }
     themeButton.addEventListener('click', () => {
-      if (narrow.matches) return;
+      if (mobile) return;
       preferredTheme = document.documentElement.classList.contains('forest') ? 'night' : 'day';
       try { window.localStorage.setItem(themeKey, preferredTheme); } catch {}
       if (previewDay) {
@@ -1362,9 +1371,9 @@
       }
       updateNavTone();
     });
-    for (const query of [narrow, darkMode]) {
-      if (query.addEventListener) query.addEventListener('change', updateNavTone);
-      else query.addListener?.(updateNavTone);
+    if (darkMode) {
+      if (darkMode.addEventListener) darkMode.addEventListener('change', updateNavTone);
+      else darkMode.addListener?.(updateNavTone);
     }
     updateNavTone();
     // The same square glyphs move between a column and a row. Separate
@@ -1661,7 +1670,7 @@
       window.dispatchEvent(new CustomEvent('room:bottom', { detail: false }));
       window.__room = createFlatPole({
         canvas: document.getElementById('room-canvas'),
-        projects: projectItems, index: stickerIndex,
+        projects: projectItems, illustrations: collectionReady, index: stickerIndex,
         showFeature, open: openModal,
         blocked: () => track.classList.contains('show-cv') || !!currentModal
       });

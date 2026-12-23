@@ -144,8 +144,11 @@ html.forest .sticker-index .index-category:not([aria-pressed=true]):enabled {opa
   transition: background-color .15s;
 }
 .theme-toggle svg { width: 22px; height: 22px; }
+.ui-topbar .theme-toggle[hidden] { display:none; }
 .forest .sun-icon, .night .moon-icon { display: none; }
-.ui-topbar .tilt-toggle { right: calc(var(--header-left) + 36px); }
+@media (min-width:721px) {
+  .ui-topbar .theme-toggle:not([hidden]) ~ .tilt-toggle { right: calc(var(--header-left) + 36px); }
+}
 
 html.forest .room-loader, html.forest .detail-loading {background:#fff}
 html.forest .room-loader-mark {filter:invert(1)}

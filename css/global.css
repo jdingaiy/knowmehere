@@ -45,6 +45,7 @@
   --header-left: max(16px + 16 * var(--fluid-unit), env(safe-area-inset-left, 0px));
 
   --topbar-height: calc(76px - 20 * var(--short-unit) + env(safe-area-inset-top, 0px));
+  --demo-ratio: 402 / 874;
   --r: 12px;
 }
 
@@ -536,9 +537,9 @@ body.modal-open .modal-close-btn { opacity: 1; pointer-events: auto; }
 .dp-demo-phone { min-height: 0; }
 .dp-demo-phone iframe {
   flex: none;
-  width: min(100%, 393px, 88vw);
-  width: min(100%, 393px, 88vw, max(320px, 85svh * 393 / 852));
-  aspect-ratio: 393 / 852;
+  width: min(100%, 402px, 88vw);
+  width: min(100%, 402px, 88vw, max(320px, 85svh * var(--demo-ratio)));
+  aspect-ratio: var(--demo-ratio);
   height: auto;
   border-radius: 36px;
   box-shadow: 0 28px 70px rgba(60,55,50,0.22),

@@ -156,7 +156,8 @@
 .pole-feather {
   --edge-progress: 0;
   position: absolute;
-  inset: auto 0 0;
+  /* Only blur the pole, leaving the project date and caption sharp. */
+  inset: auto 0 0 var(--pole-left);
   z-index: 5;
   height: calc(clamp(96px, 15%, 158px) + env(safe-area-inset-bottom, 0px));
   pointer-events: none;

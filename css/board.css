@@ -203,14 +203,13 @@
   --inset: max(var(--header-left), min(5vw, 16px + (100vw - 402px) * 48 / 878));
   --row-gap: calc(24px - 16 * var(--short-unit));
   --line: calc(17px + 5 * var(--type-unit));
-  --media-inset: 0px;
   position:absolute;
   left:var(--inset);
   width:min(32rem, var(--pole-left) - 2 * var(--inset));
   top:var(--topbar-height);
   bottom:max(var(--row-gap), env(safe-area-inset-bottom,0px));
-  /* Keep the bottom fade and the moving clamps behind the readable card. */
-  z-index:6;
+  /* The pole and its clamps pass in front, with the gesture surface below. */
+  z-index:1;
   display:grid;
   grid-template:minmax(0,1fr) auto auto / minmax(0,1fr);
   row-gap:var(--row-gap);
@@ -224,7 +223,7 @@
   pointer-events:none;
 }
 .has-inline-demo .feature-copy {
-  --media-inset:clamp(0px, 5px - 5 * var(--fluid-unit), 5px);
+  top:calc(var(--topbar-height) + 48px);
   width:min(32rem, var(--pole-left) - 2 * var(--inset) + 4px - 4 * var(--fluid-unit));
 }
 .feature-copy header, .feature-summary {
@@ -309,16 +308,26 @@
   object-position:left bottom;
 }
 .has-cover .feature-preview img {object-fit:cover;object-position:center}
-.feature-preview.is-sheet {
-  grid-template:repeat(2,minmax(0,1fr)) / repeat(3,minmax(0,1fr));
-  gap:6%;
+.feature-preview.is-sticker-set {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  width:100%;
+  aspect-ratio:auto;
+  border-radius:0;
+  align-content:flex-start;
 }
-.feature-preview.is-sheet img {object-position:center;}
+.feature-preview.is-sticker-set img {
+  flex:none;
+  width:auto;
+  height:32px;
+}
 .feature-demo {
-  margin-left:var(--media-inset);
-  width:min(178px, 100% - 2 * var(--media-inset));
-  width:min(178px, 100% - 2 * var(--media-inset), 100cqh * 402 / 874);
-  aspect-ratio:402 / 874;
+  /* Fit one fixed phone viewport inside the column and its available height. */
+  width:100%;
+  width:min(100%, 100cqh * var(--demo-ratio));
+  min-height:0;
+  aspect-ratio:var(--demo-ratio);
   background:white;
   isolation:isolate;
   color-scheme:normal;
@@ -333,21 +342,6 @@
   display:block;
   transform-origin:top left;
   transform:scale(var(--demo-scale, .442786));
-}
-@media (min-width:721px) {
-  /* The first grid row fills the space between the tabs and the caption. */
-  .has-inline-demo .feature-copy {
-    top:calc(var(--topbar-height) + 48px);
-    --media-inset:0px;
-  }
-  .feature-demo {
-    height:100%;
-    width:auto;
-    max-width:100%;
-  }
-  /* A tall split-screen window can reach the column width first. Let the
-     embedded page use the extra height without stretching its contents. */
-  .feature-demo iframe { height:calc(100% / var(--demo-scale, .442786)); }
 }
 @media (max-height:460px), (max-width:359px) {
   .feature-copy h1 {font-size:17px;line-height:23px}
@@ -390,6 +384,8 @@
 }
 .print-project {
   appearance: none;
+  /* Only the visible paper should intercept taps above the preview. */
+  pointer-events: none;
   position: absolute;
   width: calc(var(--pole-width) * .56);
   height: calc(var(--pole-width) * .30);

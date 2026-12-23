@@ -9,17 +9,19 @@
   <link rel="stylesheet" href="css/global.css?v=20261223-sun" />
   <link rel="stylesheet" href="css/pages.css" />
   <script>
-    const theme = matchMedia('(prefers-color-scheme: dark)');
-    const narrow = matchMedia('(max-width: 720px)');
+    const {userAgent, userAgentData, maxTouchPoints} = window.navigator || {};
+    const mobile = !!userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobile/i.test(userAgent)
+      || (/Macintosh/i.test(userAgent) && maxTouchPoints > 1);
+    const theme = mobile && matchMedia('(prefers-color-scheme: dark)');
     function syncTheme() {
       let choice;
       try { choice = localStorage.getItem('sevnana.theme'); } catch {}
-      document.documentElement.classList.toggle('night', (narrow.matches || !choice) ? theme.matches : choice === 'night');
+      document.documentElement.classList.toggle('night', mobile ? theme.matches : choice === 'night');
     }
     syncTheme();
-    for (const query of [narrow, theme]) {
-      if (query.addEventListener) query.addEventListener('change', syncTheme);
-      else query.addListener?.(syncTheme);
+    if (theme) {
+      if (theme.addEventListener) theme.addEventListener('change', syncTheme);
+      else theme.addListener?.(syncTheme);
     }
   </script>
 </head>

@@ -940,7 +940,7 @@ function createStickerBridge(panel, board, buttons) {
 
 // Keep the same reading order in browsers that cannot initialise WebGL.
 // The texture is empty: each visible sticker is a real project button.
-function createFlatPole({canvas, projects, index, showFeature, open, blocked}) {
+function createFlatPole({canvas, projects, illustrations, index, showFeature, open, blocked}) {
   const print = canvas.querySelector('.pole-frame img');
   const frame = canvas.querySelector('.pole-frame');
   const bands = canvas.querySelectorAll?.('.pole-clamp') || [];
@@ -961,13 +961,28 @@ function createFlatPole({canvas, projects, index, showFeature, open, blocked}) {
   print.src = print.dataset.src;
   if (print.decode) pending.push(print.decode().catch(() => {}));
 
-  const buttons = projects.map((project, i) => {
+  // Side stickers are hover and click targets, not extra scroll stops.
+  // Keep them below the main artwork, even when the manifest arrives late.
+  const sideArt = document.createElement('div');
+  canvas.append(sideArt);
+  const entries = projects.slice();
+  const buttons = projects.map(makeButton);
+  const ready = Promise.resolve(illustrations).then(items => {
+    for (const item of items || []) {
+      entries.push(item);
+      buttons.push(makeButton(item, buttons.length));
+    }
+    placeAroundPole();
+    layout();
+    return Promise.all(pending);
+  });
+  function makeButton(project, i) {
     const button = document.createElement('button');
     const art = document.createElement('img');
     button.type = 'button';
     button.className = 'print-project';
     button.dataset.id = project.id;
-    button.style.setProperty('--pole-scale', String(project.poleScale ?? 1));
+    button.style.setProperty('--pole-scale', String(project.ipName ? .38 : project.poleScale ?? 1));
     button.style.setProperty('--delay', (320 + 98*i) + 'ms');
     button.style.setProperty('--curve', i%2 ? '-12deg' : '17deg');
     button.setAttribute('aria-label', project.name);
@@ -1015,13 +1030,17 @@ function createFlatPole({canvas, projects, index, showFeature, open, blocked}) {
     art.alt = '';
     sheet.append(art);
     button.append(sheet);
-    canvas.append(button);
+    (project.ipName ? sideArt : canvas).append(button);
     button.addEventListener('pointerenter', e => {
       if (e.pointerType !== 'touch' && !drag && !paused) hoverTimer = setTimeout(() => select(i), 75);
     });
     button.addEventListener('pointerleave', () => clearTimeout(hoverTimer));
     button.addEventListener('focus', () => {
-      if (button.matches(':focus-visible')) move(i);
+      if (!button.matches(':focus-visible')) return;
+      if (project.ipName) {
+        move((1 - project.initialY / travel) * last / 2);
+        select(i);
+      } else move(i);
     });
     button.addEventListener('click', e => {
       e.stopPropagation();
@@ -1034,10 +1053,10 @@ function createFlatPole({canvas, projects, index, showFeature, open, blocked}) {
       });
     });
     return button;
-  });
+  }
   function select(i) {
     clearTimeout(hoverTimer);
-    if (peel?.busy || i === shown || !projects[i]) return;
+    if (peel?.busy || i === shown || !entries[i]) return;
     buttons[shown]?.classList.remove('is-current');
     buttons[shown]?.removeAttribute?.('aria-current');
     shown = i;
@@ -1045,12 +1064,12 @@ function createFlatPole({canvas, projects, index, showFeature, open, blocked}) {
     buttons[i].classList.add('is-current');
     buttons[i].setAttribute('aria-current', 'true');
     illuminate();
-    showFeature(projects[i]);
+    showFeature(entries[i]);
   }
   // The non-WebGL poster repeats the paper on each half turn. Foreshorten
   // the sheets at the tangents so the wrap never shows a mirrored image.
   function angleAt(i) {
-    const initial = Math.asin(((i % 2 ? -.22 : .15) - inset) / .46);
+    const initial = entries[i].initialTheta ?? Math.asin(((i % 2 ? -.22 : .15) - inset) / .46);
     const angle = initial - rotation;
     return angle - Math.PI * Math.round(angle / Math.PI);
   }
@@ -1064,7 +1083,7 @@ function createFlatPole({canvas, projects, index, showFeature, open, blocked}) {
       const paper = button.children[0];
       paper.style.scale = Math.min(1, face * 1.12) + ' 1';
       paper.style.opacity = Math.min(1, face * 4);
-      button.style.pointerEvents = face < .12 ? 'none' : '';
+      paper.style.pointerEvents = face < .12 ? 'none' : 'auto';
     });
     illuminate();
   }
@@ -1092,7 +1111,7 @@ function createFlatPole({canvas, projects, index, showFeature, open, blocked}) {
     // Keep the sequential reveal order even if the files finish out of order.
     const show = () => canvas.classList.add('print-revealed');
     const timeout = setTimeout(show, 1200);
-    Promise.all(pending).then(() => { clearTimeout(timeout); show(); });
+    ready.then(() => { clearTimeout(timeout); show(); });
   }
   function measure() {
     // Match the 3D camera scale and both metal bands at the same scroll limits.
@@ -1112,7 +1131,7 @@ function createFlatPole({canvas, projects, index, showFeature, open, blocked}) {
       band.style.setProperty('--band-y', (middle + (i ? bandY : -bandY)*scale).toFixed(2) + 'px');
     });
     buttons.forEach((button, i) => {
-      const y = last > 0 ? (range - .45) * (1 - i * 2 / last) : 0;
+      const y = entries[i].initialY ?? (last > 0 ? (range - .45) * (1 - i * 2 / last) : 0);
       button.style.top = (middle - y * scale).toFixed(2) + 'px';
     });
     illuminate();
@@ -1179,7 +1198,7 @@ function createFlatPole({canvas, projects, index, showFeature, open, blocked}) {
   canvas.addEventListener('click', () => { if (!paused && !moved && !blocked() && !peel?.busy) index.show(true); });
   return {
     playReveal, rotatePole, getOrbit: () => rotation,
-    ready: Promise.all(pending),
+    ready,
     captureIndexPose(allowedIds) {
       if (peel?.busy || drag || !revealed) return null;
       const frames = new Map(), hidden = [];
