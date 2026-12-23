@@ -9,7 +9,7 @@
  * return your model's (theta, y) -> world position/normal mapping.
  */
 import * as THREE from './three.module.js';
-import { createMetalMaterial, spotGLSL } from './pole-metal.js?v=grove2';
+import { createMetalMaterial, spotGLSL } from './pole-metal.js?v=grove3';
 import { createPoleClamps } from './pole-clamps.js';
 
 
@@ -366,7 +366,7 @@ const stickerFrag = `
       // Lift midtones more than white ink to preserve the printed palette.
       vec3 paper = c.rgb * (.88 + .12*projected);
       paper += lampTint * projected * (.37*c.rgb + .012) * (1.-c.rgb);
-      vec3 ambient = c.rgb * mix(vec3(.84,.88,.83),vec3(.97),focus) + vec3(.023,.033,.021)*(1.-focus);
+      vec3 ambient = c.rgb * mix(vec3(.715,.76,.71),vec3(.97),focus) + vec3(.018,.026,.017)*(1.-focus);
       c.rgb = mix(.96*c.rgb,mix(mix(background,paper,focus),ambient,daylightMix),spotStrength);
       float sweep = (time - sweepStart) / ${SWEEP_SECONDS.toFixed(3)};
       if (sweep >= 0.0 && sweep < 1.0) {

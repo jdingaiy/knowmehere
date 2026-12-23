@@ -99,76 +99,104 @@
       surface.append(sunlight);
       room.append(surface);
 
+      // Three continuous openings, with a soft, slightly uneven perimeter.
+      // Each has a single bright centre, shared with the end of its ray.
+      function makePatch(phase) {
+        const c=document.createElement('canvas');
+        c.width=c.height=128;
+        const ink=c.getContext('2d'), image=ink.createImageData(128,128);
+        for(let j=0;j<128;j++) for(let i=0;i<128;i++) {
+          const x=(i-63.5)/64, y=(j-63.5)/64;
+          const a=Math.atan2(y,x);
+          const edge=.89+.067*Math.sin(3*a+phase)+.039*Math.cos(5*a-phase);
+          const k=4*(i+j*128);
+          image.data[k]=255;
+          image.data[k+1]=247;
+          image.data[k+2]=206;
+          image.data[k+3]=255*(1-ease(.17,edge,Math.hypot(x,y)));
+        }
+        ink.putImageData(image,0,0);
+        return c;
+      }
       function makePattern() {
-        const angle=(rng()-.5)*1.25;
-        return Array.from({length:3},(_,i)=>{
-          const direction=angle+(i===2 ? Math.PI : 0)+(rng()-.5)*.62;
-          const reach=i ? .24+rng()*.065 : 0;
+        const turn=(rng()-.5)*.47;
+        return [0,1,-1].map(side=>{
+          const angle=turn+(rng()-.5)*.42;
           return {
-            x:reach*Math.cos(direction), y:reach*Math.sin(direction),
-            size:i ? .155+rng()*.04 : .224,
-            spread:1.48+rng()*1.52, angle:rng()*Math.PI, phase:rng()*Math.PI*2
+            x:side*.268*Math.sin(angle)+(side ? -.064 : .052),
+            y:side*.268*Math.cos(angle),
+            size:side ? .251+.017*rng() : .298,
+            rotation:(rng()-.5)*.95, phase:rng()*Math.PI*2
           };
         });
       }
-      let pattern, targetPattern, focusKey;
-      // A feathered patch of sunlight. Overlap several independently swaying
-      // patches per opening so the contours expand and split out of phase.
-      const patch=document.createElement('canvas');
-      patch.width=patch.height=128;
-      const ink=patch.getContext('2d');
-      const glow=ink.createRadialGradient(64,64,0,64,64,64);
-      glow.addColorStop(0,'#fffce5');
-      glow.addColorStop(.38,'#fff7cddd');
-      glow.addColorStop(.67,'#ffefac66');
-      glow.addColorStop(1,'#ffefac00');
-      ink.fillStyle=glow;
-      ink.fillRect(0,0,128,128);
-      function daylight(rect,power,t,elapsed,key) {
-        const bounds=surface.getBoundingClientRect();
-        const d=bounds.width, height=bounds.height;
-        if(!d || !height || !g) return;
-        const scale=Math.min(1,640/d,1400/height);
-        const sw=Math.round(d*scale), sh=Math.round(height*scale);
-        if(sunlight.width!==sw || sunlight.height!==sh) {
-          sunlight.width=sw;
-          sunlight.height=sh;
-        }
-        g.setTransform(sw/d,0,0,sh/height,0,0);
-        g.clearRect(0,0,d,height);
+      let pattern, targetPattern, focusKey, patches, rim;
+      function lightPaths(rect,t,elapsed,key) {
         if(!pattern || key!==focusKey) {
           focusKey=key;
           targetPattern=makePattern();
           pattern ||= targetPattern.map(p=>({...p}));
         }
-        // The projected beam already tracks the raised sticker and device tilt.
-        // Size the whole cluster relative to that sticker, even on a wide pole.
-        const x=rect.left+rect.width*.5-bounds.left;
-        const y=rect.top+rect.height*.5-bounds.top;
-        const span=Math.min(d*.62,rect.width/1.4);
-        const blend=1-Math.exp(-elapsed/185);
-        for(let i=0;i<pattern.length;i++) {
-          const p=pattern[i], target=targetPattern[i];
+        // The same projected diameter drives the night cone and the full
+        // daylight footprint. Keep the two outer openings across the beam.
+        const x=rect.left+rect.width*.5, y=rect.top+rect.height*.5;
+        const diameter=rect.width;
+        const originX=-w*.045, originY=-h*.055;
+        const axis=Math.atan2(y-originY,x-originX);
+        const cos=Math.cos(axis), sin=Math.sin(axis);
+        const blend=1-Math.exp(-elapsed/260);
+        return pattern.map((p,i)=>{
+          const target=targetPattern[i];
           for(const prop in p) p[prop]+=(target[prop]-p[prop])*blend;
-          const f=t*(.92+.06*i)+p.phase;
-          const cx=x+span*(p.x+.029*Math.sin(f));
-          const cy=y+span*(p.y+.025*Math.cos(f*.77));
-          const r=span*p.size*(1+.11*Math.sin(f*1.34));
-          if(cy < -1.5*r || cy>height+1.5*r) continue;
-          for(let j=0;j<5;j++) {
-            const theta=p.angle+j*p.spread+.28*Math.sin(f+j);
-            const wave=Math.sin(f*(1.12+j*.09)+j*1.83);
-            const offset=j ? r*(.51+.21*wave) : 0;
-            const width=r*(j ? .55+.13*wave : .82);
-            const depth=width*(.63+.17*Math.cos(f+j));
-            g.save();
-            g.translate(cx+offset*Math.cos(theta),cy+offset*Math.sin(theta));
-            g.rotate(p.angle+.48*Math.sin(j*4+p.phase)+.34*wave);
-            g.globalAlpha=power*(i ? .37 : .47)*(1+.16*wave);
-            g.drawImage(patch,-width,-depth,2*width,2*depth);
-            g.restore();
-          }
+          const f=t*(.48+.035*i)+p.phase;
+          const u=p.x+.009*Math.sin(f), v=p.y+.007*Math.cos(f*.83);
+          const cx=x+diameter*(cos*u-sin*v);
+          const cy=y+diameter*(sin*u+cos*v);
+          const r=diameter*p.size*(1+.024*Math.sin(f));
+          const dx=cx-originX, dy=cy-originY;
+          const length=Math.max(1,Math.hypot(dx,dy));
+          return {cx,cy,r,originX,originY,length,ux:dx/length,uy:dy/length,
+            angle:axis+p.rotation+.052*Math.sin(f), aspect:.79+.019*Math.cos(f),
+            alpha:(i ? .44 : .54)*(1+.035*Math.cos(f))};
+        });
+      }
+      function daylight(paths,bounds,power) {
+        const d=bounds.width, height=bounds.height;
+        if(!d || !height || !g) return;
+        patches ||= paths.map((_,i)=>makePatch(i*2.2));
+        const scale=Math.min(1,640/d,1400/height);
+        const sw=Math.round(d*scale), sh=Math.round(height*scale);
+        if(!rim || sunlight.width!==sw || sunlight.height!==sh) {
+          sunlight.width=sw;
+          sunlight.height=sh;
+          rim=g.createLinearGradient(0,0,sw,0);
+          for(const [stop,color] of [[0,'transparent'],[.13,'black'],[.87,'black'],[1,'transparent']])
+            rim.addColorStop(stop,color);
         }
+        g.clearRect(0,0,sw,sh);
+        g.save();
+        g.scale(sw/d,sh/height);
+        paths.forEach((p,i)=>{
+          const radius=p.r*1.32;
+          g.save();
+          g.translate(p.cx-bounds.left,p.cy-bounds.top);
+          g.rotate(p.angle);
+          g.globalAlpha=power*p.alpha;
+          g.drawImage(patches[i],-radius,-radius*p.aspect,2*radius,2*radius*p.aspect);
+          g.restore();
+        });
+        g.restore();
+        // Feather only the reflected pools. Continue the exact same shafts
+        // across the silhouette without cutting the rays off at the pole rim.
+        g.save();
+        g.globalCompositeOperation='destination-in';
+        g.fillStyle=rim;
+        g.fillRect(0,0,sw,sh);
+        g.globalCompositeOperation='destination-over';
+        g.globalAlpha=.63;
+        g.scale(sw/d,sh/height);
+        g.drawImage(air,-bounds.left,-bounds.top,w,h);
+        g.restore();
       }
 
       // The forest stays behind both views. Dust and rays sample the same
@@ -178,7 +206,10 @@
         const sky=document.createElement('canvas');
         sky.className='mist-field';
         const field=sky.getContext('2d');
-        if(!field) return ()=>{};
+        const beams=document.createElement('canvas');
+        const beamInk=beams.getContext('2d');
+        if(!field || !beamInk) return ()=>{};
+        let transmission, shafts;
         const grain=sprite(false,true);
         const source=new Image();
         let foliage, pixels, light, cols, rows, updated=-1;
@@ -204,7 +235,6 @@
           return (1-v)*(grid[top+i]*(1-u)+grid[top+j]*u)+
             v*(grid[bottom+i]*(1-u)+grid[bottom+j]*u);
         }
-        const band=(x,width)=>1-ease(0,width,Math.abs(x));
         function refract(t) {
           const portrait=w/h<.8;
           const nx=portrait ? 112 : 208, ny=portrait ? 192 : 128;
@@ -213,21 +243,25 @@
             sky.height=rows=ny;
             pixels=field.createImageData(cols,rows);
             light=new Float32Array(cols*rows);
+            transmission=new Float32Array(cols*rows);
+            beams.width=cols;
+            beams.height=rows;
+            shafts=beamInk.createImageData(cols,rows);
+            for(let k=0;k<shafts.data.length;k+=4) {
+              shafts.data[k]=255;
+              shafts.data[k+1]=254;
+              shafts.data[k+2]=221;
+            }
           }
           const out=pixels.data;
-          const drift=.019*Math.sin(t*.39);
           for(let j=0;j<rows;j++) {
             const y=j/rows, v=y*(portrait ? 4.3 : 2.9);
-            const slope=(portrait ? .55 : .35)*y;
             for(let i=0;i<cols;i++) {
               const x=i/cols, u=x*(portrait ? 2.4 : 4.6);
               const a=noise(u-.13*t,v+.062*t);
               const b=noise(u+.38*a+13+.063*t,v-.105*t);
               const curl=noise(2.35*u+b-.21*t,2.35*v+a+.11*t);
-              // A moving gap in the mist lets sunlight through even on foggy days.
-              const q=(x-.46+slope+drift)/(1+y*.86);
-              const gap=band(q-.03,.19)*(.38+.14*curl);
-              const fog=ease(-.65,.85,a*.64+b*.48+curl*.28)*(1-gap);
+              const fog=ease(-.65,.85,a*.64+b*.48+curl*.28);
               const warp=.022+fog*.112;
               const sx=.5+(x-.5)*(portrait ? .66 : .89)+warp*(b+.42*curl);
               const sy=.5+(y-.5)*.89+warp*(.71*a-.41*curl);
@@ -235,31 +269,55 @@
                 Math.max(0,Math.min(383,Math.floor(sy*384)))*576);
               const r=foliage[k], green=foliage[k+1], blue=foliage[k+2];
               const luma=.3*r+.6*green+.1*blue;
-              // A parted canopy casts a fan of narrow, softly scattering rays.
-              const shafts=.48*band(q,.072)+.39*band(q+.019,.012)+
-                .65*band(q-.037,.018)+.55*band(q-.092,.031)+.32*band(q-.116,.009)+
-                .46*band(q-.335,.05)+.46*band(q-.32,.014);
-              const through=ease(96,181,luma)*(1-.95*ease(.31,.93,fog))*(1-ease(.48,1,y));
-              const ray=through*shafts;
               const n=j*cols+i;
-              light[n]=through*Math.min(1,.055+shafts*2.3+.15*band(q-.03,.15));
+              transmission[n]=(.6+.4*ease(86,178,luma))*(1-.53*ease(.27,.95,fog));
               const veil=(portrait ? .55 : .48)*(1-ease(.04,.67,x-.18*y))+.28*fog;
               const shade=.94-.08*(1-fog);
-              const sun=ray*57;
-              out[4*n]=(.76*r+.24*luma)*shade*(1-veil)+245*veil+sun;
-              out[4*n+1]=(.76*green+.24*luma)*shade*(1-veil)+249*veil+sun*.99;
-              out[4*n+2]=(.76*blue+.24*luma)*shade*(1-veil)+227*veil+sun*.87;
+              out[4*n]=(.76*r+.24*luma)*shade*(1-veil)+245*veil;
+              out[4*n+1]=(.76*green+.24*luma)*shade*(1-veil)+249*veil;
+              out[4*n+2]=(.76*blue+.24*luma)*shade*(1-veil)+227*veil;
               out[4*n+3]=255;
             }
           }
           field.putImageData(pixels,0,0);
         }
-        return t=>{
+        // Evaluate the projected paths on the mist grid every light frame.
+        // Dust fades in and out using this same exposure, never a second cone.
+        function illuminate(paths,power) {
+          light.fill(0);
+          for(const ray of paths) {
+            const {originX,originY,ux,uy,length,r}=ray;
+            const endY=Math.min(rows,Math.ceil((ray.cy+r)*rows/h));
+            const endX=Math.min(cols,Math.ceil((ray.cx+r)*cols/w));
+            for(let j=0;j<endY;j++) {
+              const y=(j+.5)*h/rows-originY;
+              for(let i=0;i<endX;i++) {
+                const x=(i+.5)*w/cols-originX;
+                const along=(x*ux+y*uy)/length;
+                if(along<0 || along>=1) continue;
+                const across=Math.abs(y*ux-x*uy)/(r*(.24+.76*along));
+                if(across>=1) continue;
+                const profile=.52*(1-ease(0,.94,across))+.48*(1-ease(0,.31,across));
+                light[j*cols+i]+=profile*(1-ease(1-r*.83/length,1,along));
+              }
+            }
+          }
+          for(let n=0;n<light.length;n++) {
+            const exposure=Math.min(1,light[n])*transmission[n]*power;
+            shafts.data[n*4+3]=145*exposure;
+            light[n]=Math.min(1,exposure*1.85);
+          }
+          beamInk.putImageData(shafts,0,0);
+          ctx.globalAlpha=1;
+          ctx.drawImage(beams,0,0,w,h);
+        }
+        return (t,paths,power)=>{
           if(!foliage) return;
           if(t-updated>=.062) {
             refract(t);
             updated=t;
           }
+          illuminate(paths,power);
           for(let i=0;i<count;i++) {
             const p=motes[i], f=t*p.rate+p.phase;
             const x=wind(p.x*(w+20)+t*p.dx+Math.sin(f)*12,w+20);
@@ -275,6 +333,15 @@
       }
 
       let frame=0, last=0, time=0, paintMist, painted=false;
+      let lastBeam;
+      function backgroundBeam(elapsed) {
+        const rest={left:w*.47,top:h*.33,width:w*.55,height:h*.57};
+        if(!lastBeam) return rest;
+        // Ease away from the last projected aim as the pole exits the scene.
+        const blend=1-Math.exp(-elapsed/370);
+        for(const prop in rest) lastBeam[prop]+=(rest[prop]-lastBeam[prop])*blend;
+        return lastBeam;
+      }
       function blocked() {
         return motion.matches || document.hidden || loader?.isConnected ||
           document.body.classList.contains('modal-open') || track.classList.contains('show-cv') ||
@@ -302,14 +369,20 @@
           board.classList.contains('is-welcome') ? cover : pole;
         if(sun) {
           paintMist ||= makeMist();
-          paintMist(time);
           const power=lamp===pole ? Number(getComputedStyle(pole).opacity) : 0;
-          if(power>.001) {
+          const focused=power>.001;
+          if(focused) {
+            const {left,top,width,height}=pole.getBoundingClientRect();
+            lastBeam={left,top,width,height};
+          }
+          const rect=focused ? lastBeam : backgroundBeam(elapsed);
+          const paths=lightPaths(rect,time,elapsed,focused ? feature.dataset.project : 'forest');
+          paintMist(time,paths,lamp===pole ? power : .78);
+          if(focused) {
             if(surface.hidden) surface.hidden=false;
-            daylight(pole.getBoundingClientRect(),power,time,elapsed,feature.dataset.project);
+            daylight(paths,surface.getBoundingClientRect(),power);
           } else if(!surface.hidden) {
             surface.hidden=true;
-            focusKey=null;
           }
         } else {
           if(!surface.hidden) surface.hidden=true;

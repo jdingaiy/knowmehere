@@ -107,7 +107,7 @@ export function createMetalMaterial(texLoader, spotUniforms, bandY) {
         // detail stays visible instead of clipping to a white patch.
         vec3 bright = max(lit-.77,vec3(0.));
         lit -= bright*bright/(bright+.17);
-        vec3 sky = colour * vec3(.76,.81,.75) + vec3(.044,.067,.048);
+        vec3 sky = colour * vec3(.65,.70,.64) + vec3(.032,.052,.036);
         lit = mix(lit,sky,daylightMix);
         float join = .78+.22*smoothstep(.276,.366,abs(abs(vMetalWorld.y)-bandY));
         gl_FragColor = vec4(mix(colour,lit,spotStrength)*join, 1.);
