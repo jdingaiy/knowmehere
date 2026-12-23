@@ -94,21 +94,28 @@ html.forest .sticker-index .index-scroll:has(.is-lit):not(.is-peeling) .index-st
   border-radius: 50%;
   pointer-events: auto;
   cursor: pointer;
-  transition: background .2s;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color .15s;
 }
 .theme-toggle svg { width: 22px; height: 22px; }
 .forest .sun-icon, .night .moon-icon { display: none; }
 .ui-topbar .tilt-toggle { right: calc(var(--header-left) + 36px); }
-@media (hover:hover) {
-  .theme-toggle:hover { background: rgb(128 128 128 / .16); }
-}
 
 html.forest .room-loader, html.forest .detail-loading {background:#fff}
 html.forest .room-loader-mark {filter:invert(1)}
 html.forest .room-loader-count {color:#343434}
-html.forest .theme-toggle {background:rgb(255 255 249 / .62)}
-html.night .theme-toggle {background:rgb(15 15 15 / .45)}
-@media (hover:hover) {
-  html.forest .theme-toggle:hover {background:rgb(255 255 249 / .9)}
-  html.night .theme-toggle:hover {background:rgb(56 56 56 / .8)}
+html.forest .theme-toggle { --theme-feedback: rgb(255 255 249 / .64); }
+html.night .theme-toggle { --theme-feedback: rgb(255 255 255 / .16); }
+@media (hover:hover) and (pointer:fine) {
+  .ui-topbar .theme-toggle:hover { background-color:var(--theme-feedback); }
+}
+.ui-topbar .theme-toggle:active {
+  background-color:var(--theme-feedback);
+  transition-duration:0s;
+}
+@media (max-width:720px) {
+  html.forest:has(.app-panel-works:not(.show-index) .board-page:not(.is-welcome)) .ui-topbar:not(.on-paper) .theme-toggle {
+    color: white;
+    --theme-feedback: rgb(255 255 255 / .2);
+  }
 }
