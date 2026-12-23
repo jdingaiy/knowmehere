@@ -7,6 +7,7 @@
       const board = document.querySelector('.board-page');
       const track = document.getElementById('app-track');
       const room = document.getElementById('room-canvas');
+      const feature = document.getElementById('feature-copy');
       const welcome = document.querySelector('.welcome-light');
       const cover = welcome.querySelector('.stage-beam');
       const pole = room.querySelector('.pole-beam');
@@ -86,10 +87,20 @@
 
       // One moving pool with three smaller openings in the same canopy.
       const daytime = () => document.documentElement.classList.contains('forest');
-      const openings = [0,1,2].map(i => ({
-        phase:rng()*Math.PI*2, angle:i*2.094+rng()*.58,
-        size:[.36,.24,.29][i], speed:.32+rng()*.27
-      }));
+      function makePattern() {
+        const start=rng()*Math.PI*2;
+        return Array.from({length:4}, (_,i)=>{
+          const angle=start+i*2.094+(rng()-.5)*.94;
+          const distance=i ? .69+rng()*.43 : rng()*.16;
+          return {
+            x:Math.cos(angle)*distance, y:Math.sin(angle)*distance*.87,
+            size:i ? .22+rng()*.22 : 1.07+rng()*.2,
+            aspect:.53+rng()*.39, rotation:(rng()-.5)*Math.PI,
+            lobe:(rng()-.5)*1.22, phase:rng()*Math.PI*2
+          };
+        });
+      }
+      let pattern, targetPattern, focusKey;
       let sunlight, aim;
       function sunTexture() {
         const disc = document.createElement('canvas');
@@ -105,7 +116,13 @@
         g.fillRect(0,0,192,192);
         return disc;
       }
-      function daylight(rect,power,t,elapsed) {
+      function daylight(rect,power,t,elapsed,key) {
+        // Interpolate from the current shape, even when scrolling interrupts a change.
+        if (!pattern || key!==focusKey) {
+          focusKey=key;
+          targetPattern=makePattern();
+          pattern ||= targetPattern.map(p=>({...p}));
+        }
         const disc=sunlight ||= sunTexture();
         const unit=Math.min(w,h);
         const x=rect.left+rect.width/2, y=rect.top+rect.height/2;
@@ -118,12 +135,12 @@
           aim.r+=(radius-aim.r)*blend;
         }
         aim.a+=(power-aim.a)*blend;
-        function pool(cx,cy,r,angle,a) {
+        function pool(cx,cy,r,angle,a,aspect=.74) {
           ctx.save();
           ctx.globalAlpha=a;
           ctx.translate(cx,cy);
           ctx.rotate(angle);
-          ctx.drawImage(disc,-r,-r*.74,r*2,r*1.48);
+          ctx.drawImage(disc,-r,-r*aspect,r*2,r*2*aspect);
           ctx.restore();
         }
         const {x:cx,y:cy,r,a}=aim;
@@ -132,14 +149,17 @@
         const exposure=a*(.88+.12*Math.cos(t*.72));
         // Broad, diffuse air glow. No directional stripes.
         pool(sx-r*.43,sy-r*.64,r*2.26,1.0,.094*exposure);
-        pool(sx,sy,r*1.18,-.42+.19*Math.sin(t*.34),.21*exposure);
-        for(const opening of openings) {
-          const phase=t*opening.speed+opening.phase;
-          const angle=opening.angle+.37*Math.sin(phase);
-          const offset=r*(.88+.15*Math.cos(phase*.77));
-          pool(sx+offset*Math.cos(angle),sy+offset*.86*Math.sin(angle),
-            r*opening.size*(1+.15*Math.sin(phase)),angle+.6,
-            (.145+.055*Math.sin(phase))*exposure);
+        for(let i=0;i<pattern.length;i++) {
+          const p=pattern[i], target=targetPattern[i];
+          for(const prop in p) p[prop]+=(target[prop]-p[prop])*blend;
+          const phase=t*.47+p.phase, swing=Math.sin(phase);
+          const px=sx+r*(p.x+.06*swing), py=sy+r*(p.y+.08*Math.cos(phase));
+          const size=r*p.size*(1+.07*swing);
+          const angle=p.rotation+.18*swing;
+          const light=(i ? .16+.04*swing : .21)*exposure;
+          pool(px,py,size,angle,light*.8,p.aspect);
+          // A softer, off-centre lobe breaks up the elliptical outline.
+          pool(px+size*p.lobe,py+size*.21,size*.64,-angle,light*.45,p.aspect);
         }
         ctx.globalAlpha=1;
       }
@@ -173,8 +193,10 @@
         if (innerWidth!==w || innerHeight!==h) fit();
         if (sun) {
           const changing=panel.classList.contains('is-bridging');
-          daylight(rect,changing ? 1 : power,time,elapsed);
-        } else aim=null;
+          const key=lamp===strip ? 'gallery:'+strip.dataset.project :
+            lamp===cover ? 'home' : 'pole:'+feature.dataset.project;
+          daylight(rect,changing || lamp===strip ? 1 : power,time,elapsed,key);
+        } else { aim=null; focusKey=null; }
         if (!sun) scatter(rect,power,time);
         painted = true;
         frame=requestAnimationFrame(draw);
@@ -183,6 +205,7 @@
       // stages. Wake on stage changes or when a lamp starts to turn back on.
       function wake() {
         if (blocked()) {
+          focusKey=null;
           cancelAnimationFrame(frame);
           frame=0;
           clear();

@@ -50,7 +50,6 @@ html.forest .ui-topbar:not(.on-paper) .ui-tab:not(.active) {opacity:.72}
 html.forest .feature-copy {color:#33402e}
 html.forest .welcome-next .name-jia, html.forest .welcome-next .name-qi {
   opacity:.95;
-  filter: drop-shadow(1px 2px 1px #22301b35) drop-shadow(0 6px 20px #2b432736);
 }
 html.forest .name-reflection {
   background: linear-gradient(124deg, #abb8af 3%, #fffef2 27%, #bdc6be 50%, #fcfff7 74%, #c1cab8);

@@ -677,6 +677,7 @@ function createStickerLoop(row, buttons, reduceMotion, beam) {
     const current = target || buttons[nearest()];
     if (caption && current && described !== current) {
       described = current;
+      beam.dataset.project = current.dataset.id;
       caption.textContent = current.dataset.caption;
       if (period) period.textContent = current.dataset.period;
       captionFade?.cancel();
@@ -690,8 +691,8 @@ function createStickerLoop(row, buttons, reduceMotion, beam) {
       lit?.classList.add('is-lit');
       beam.classList.toggle('is-on', !!lit);
     }
-    if (lit) {
-      const {x, y} = point(offset(buttons.indexOf(lit)));
+    if (current) {
+      const {x, y} = point(offset(buttons.indexOf(current)));
       beam.style.setProperty('--beam-x', 'calc(50% + ' + x + 'px)');
       beam.style.setProperty('--drop', y + 'px');
     }
