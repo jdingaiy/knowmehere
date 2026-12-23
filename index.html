@@ -10,10 +10,10 @@
   <link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/SarasaMonoSC-Regular.woff2" />
   <link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/SarasaMonoSC-SemiBold.woff2" />
   <link rel="stylesheet" href="css/global.css?v=20261223-shaft" />
-  <link rel="stylesheet" href="css/board.css?v=20261223-shaft" />
+  <link rel="stylesheet" href="css/board.css?v=20261223-smooth" />
   <link rel="stylesheet" href="css/pages.css?v=20261222-lamp" />
   <link rel="stylesheet" href="css/sticker-index.css?v=20261223-orbit" />
-  <link rel="stylesheet" href="css/grove.css?v=12" />
+  <link rel="stylesheet" href="css/grove.css?v=13" />
   <!-- Preload critical assets in parallel with the HTML parse so the
        cylinder appears as soon as the JS runs. -->
   <link rel="preload" as="image" href="assets/loader/na8-frames.png" fetchpriority="high" />
@@ -22,7 +22,7 @@
   <link rel="preload" as="fetch" crossorigin
         href="assets/ip-manifest.json" />
   <link rel="preload" as="fetch" crossorigin href="assets/ip-manifest-private.json" />
-  <link rel="modulepreload" href="js/room3d.js?v=20261223-leaf-drift" />
+  <link rel="modulepreload" href="js/room3d.js?v=20261223-smooth" />
   <link rel="preload" as="script" href="js/stickers-data.js?v=20261223-period" />
 
 </head>
@@ -1831,7 +1831,7 @@
 
   <!-- 3D room (module) -->
   <script type="module" onerror="window.__showRoomFallback?.()">
-    import { initRoom, addStickers, finishStickerRegistration, focusProject, pause, resume, playReveal, playCoverExit, atPoleStart, captureIndexPose, panPole, rotatePole, getOrbit, isPoleBusy } from './js/room3d.js?v=20261223-leaf-drift';
+    import { initRoom, addStickers, finishStickerRegistration, focusProject, pause, resume, playReveal, playCoverExit, atPoleStart, captureIndexPose, panPole, rotatePole, getOrbit, isPoleBusy } from './js/room3d.js?v=20261223-smooth';
     import { createIndexPeel, stickerForgeModule } from './js/sticker-peel.js?v=20261222-unified';
     window.__portfolioAssets = Promise.allSettled([window.__portfolioAssets, stickerForgeModule()]);
     stickerIndex.setPeel(createIndexPeel);
@@ -1870,6 +1870,6 @@
       if (!flatActive) window.__showRoomFallback?.();
     });
   </script>
-  <script src="js/motes.js?v=20261223-fine-dust"></script>
+  <script src="js/motes.js?v=20261223-smooth"></script>
 </body>
 </html>

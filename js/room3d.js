@@ -340,7 +340,7 @@ function updateLight(now) {
 // camera's off-axis frustum, never the translated DOM rectangle or device
 // pixel ratio. Skip style writes completely when the picture is at rest.
 const lightView = new THREE.Vector3();
-const beam = { x:NaN, y:NaN, size:NaN, power:NaN };
+const beam = { x:NaN, y:NaN, scale:NaN, power:NaN };
 function syncBeam() {
   const style = container.style;
   if (!style?.setProperty) return;
@@ -356,10 +356,12 @@ function syncBeam() {
   lightView.applyMatrix4(camera.projectionMatrix);
   const x = Math.round((1 + lightView.x) * width * 2) / 4;
   const y = Math.round((1 - lightView.y) * height * 2) / 4;
-  const size = Math.round(diameter*4)/4;
+  // The CSS beam is drawn once at 95dvh / 1.55. Scaling the layer avoids
+  // re-rasterizing the masked gradient for every intermediate sticker size.
+  const scale = Math.max(.001,Math.round(diameter*4)/4 * 1.55 / (.95*height));
   if (x !== beam.x) { beam.x=x; style.setProperty('--beam-x', x+'px'); }
   if (y !== beam.y) { beam.y=y; style.setProperty('--beam-y', y+'px'); }
-  if (size !== beam.size) { beam.size=size; style.setProperty('--beam-size', size+'px'); }
+  if (scale !== beam.scale) { beam.scale=scale; style.setProperty('--beam-scale', String(scale)); }
 }
 const stickerVert = `
   varying vec2 vUv;
@@ -607,23 +609,25 @@ const STICKER_GRID_INDEX = (() => {
 // Three.js expects a BufferAttribute (or a plain JS array) here, not a bare
 // typed array. Keep the immutable index buffer wrapped and share it safely.
 const STICKER_GRID_INDEX_ATTRIBUTE = new THREE.BufferAttribute(STICKER_GRID_INDEX, 1);
-function buildStickerGeometry(thetaC, yC, S, lift = REST_LIFT, aspect = 1, targetGeometry) {
+function buildStickerGeometry(thetaC, yC, S, lift = REST_LIFT, aspect = 1, targetGeometry, plane) {
   const N = STICKER_GRID;
   const sw = S, sh = S / aspect;
   const pos = targetGeometry?.attributes.position.array || new Float32Array((N+1)*(N+1)*3);
   const uvs = targetGeometry?.attributes.uv.array || new Float32Array((N+1)*(N+1)*2);
-  let p = 0, q = 0;
-  for (let j = 0; j <= N; j++) {
-    for (let i = 0; i <= N; i++) {
-      const fx = i / N, fy = j / N;
-      const localX = (fx - 0.5) * sw;
-      const localY = (0.5 - fy) * sh;
-      const theta = thetaC + localX / CFG.poleRadius;
-      const y = yC + localY;
-      getPoleSurface(theta, y, _surf, lift);
-      pos[p++] = _surf.pos.x; pos[p++] = _surf.pos.y; pos[p++] = _surf.pos.z;
-      uvs[q++] = fx;
-      uvs[q++] = 1 - fy;
+  // Each column shares a single point on the cylinder's cross section.
+  // Texture coordinates stay fixed throughout the lift and return.
+  for (let i = 0; i <= N; i++) {
+    const fx = i / N;
+    getPoleSurface(thetaC + (fx-.5)*sw / CFG.poleRadius, yC, _surf, lift);
+    for (let j = 0; j <= N; j++) {
+      const fy = j / N, k = j * (N+1) + i;
+      pos[3*k] = _surf.pos.x;
+      pos[3*k+1] = yC + (.5-fy)*sh;
+      pos[3*k+2] = _surf.pos.z;
+      if (!targetGeometry) {
+        uvs[2*k] = fx;
+        uvs[2*k+1] = 1-fy;
+      }
     }
   }
   const g = targetGeometry || new THREE.BufferGeometry();
@@ -631,9 +635,15 @@ function buildStickerGeometry(thetaC, yC, S, lift = REST_LIFT, aspect = 1, targe
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     g.setIndex(STICKER_GRID_INDEX_ATTRIBUTE);
-  } else {
-    g.attributes.position.needsUpdate = true;
   }
+  if (plane) {
+    const {position,uv}=g.attributes;
+    for (let i=0; i<position.count; i++) {
+      writeLift(position,i,plane,(uv.getX(i)-.5)*sw,(uv.getY(i)-.5)*sw/aspect,0);
+    }
+  }
+  if (targetGeometry) g.attributes.position.needsUpdate = true;
+  // Normals and hit-test bounds only need the final surface.
   g.computeVertexNormals();
   g.computeBoundingSphere();
   return g;
@@ -788,16 +798,8 @@ function rebuild(entry) {
   // Hard depth boundary: no easing or stale state may place the artwork
   // inside the pole. This prevents z-fighting/occlusion stripes at contact.
   const safeLift = Math.max(REST_LIFT, entry.lift);
-  buildStickerGeometry(entry.theta, entry.y, entry.S, safeLift, entry.aspect, entry.mesh.geometry);
-  if (!entry.focus || reducedMotion()) return;
-  const geo = entry.mesh.geometry, {position,uv} = geo.attributes;
-  const plane = focusPlane(entry);
-  for (let i=0;i<position.count;i++) {
-    writeLift(position, i, plane, (uv.getX(i)-.5)*entry.S, (uv.getY(i)-.5)*entry.S/entry.aspect, 0);
-  }
-  position.needsUpdate = true;
-  geo.computeVertexNormals();
-  geo.computeBoundingSphere();
+  const plane = entry.focus && !reducedMotion() ? focusPlane(entry) : null;
+  buildStickerGeometry(entry.theta, entry.y, entry.S, safeLift, entry.aspect, entry.mesh.geometry, plane);
 }
 
 // Interpolate the printed mesh itself from an arc to a sheet. The same

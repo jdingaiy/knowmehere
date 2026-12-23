@@ -5,6 +5,7 @@
       const motion = matchMedia('(prefers-reduced-motion: reduce)');
       const panel = document.querySelector('.app-panel-works');
       const board = document.querySelector('.board-page');
+      const feature = document.getElementById('feature-copy');
       const track = document.getElementById('app-track');
       const room = document.getElementById('room-canvas');
       const welcome = document.querySelector('.welcome-light');
@@ -128,7 +129,7 @@
         }
         function refract(t,turns) {
           const portrait=w/h<.8;
-          const nx=portrait ? 112 : 208, ny=portrait ? 192 : 128;
+          const nx=portrait ? 80 : 144, ny=portrait ? 136 : 88;
           if(nx!==cols || ny!==rows) {
             sky.width=cols=nx;
             sky.height=rows=ny;
@@ -162,7 +163,8 @@
           field.putImageData(pixels,0,0);
         }
         return (t,turns)=>{
-          if(!foliage || (turns===lastTurn && t-updated<.062)) return;
+          const sameLayout=(w/h<.8)===(rows>cols);
+          if(!foliage || (sameLayout && turns===lastTurn && t-updated<.062)) return;
           refract(t,turns);
           lastTurn=turns;
           updated=t;
@@ -170,6 +172,7 @@
       }
 
       let frame=0, last=0, time=0, paintMist, painted=false;
+      let mistTime=0, holdMistUntil=0, lastProject;
       function blocked() {
         return motion.matches || document.hidden || loader?.isConnected ||
           document.body.classList.contains('modal-open') || track.classList.contains('show-cv');
@@ -182,19 +185,26 @@
         frame=0;
         if(blocked()) return clear();
         if(now-last<32) { frame=requestAnimationFrame(draw); return; }
-        time+=Math.min(now-last,80)*.001;
+        const elapsed=Math.min(now-last,80)*.001;
+        time+=elapsed;
         last=now;
         if(innerWidth!==w || innerHeight!==h) fit();
         clear();
         const turns=((window.__room?.getOrbit?.() || 0)/(2*Math.PI))%1;
+        const lamp=panel.classList.contains('show-index') ? strip :
+          board.classList.contains('is-welcome') ? cover : pole;
         const forest=document.documentElement.classList.contains('forest');
         if(forest) {
           paintMist ||= makeMist();
-          paintMist(time,turns);
+          // Reuse the last mist frame during the sticker lift. Keep the
+          // orbit live and resume the mist clock without a jump.
+          const project=(lamp===strip ? strip : feature)?.dataset?.project;
+          if(lastProject && lastProject!==project) holdMistUntil=now+380;
+          lastProject=project;
+          if(now>=holdMistUntil) mistTime+=elapsed;
+          paintMist(mistTime,turns);
         }
         if(!panel.classList.contains('is-bridging')) {
-          const lamp=panel.classList.contains('show-index') ? strip :
-            board.classList.contains('is-welcome') ? cover : pole;
           const style=getComputedStyle(lamp===cover ? welcome : lamp);
           const power=Number(style.opacity);
           if(power>=.001 && style.visibility!=='hidden') {
