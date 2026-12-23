@@ -268,7 +268,6 @@
 .index-sticker[data-id="ikea-guide"]     { --s:1.30; --x:8%; --y:6%; }
 .index-sticker[data-id="hci-studio"]     { --s:1.14; --x:-2%; --y:-2%; }
 .index-sticker[data-id="sixteen"]        { --s:1.32; --x:-6%; --y:2%; }
-.index-sticker[data-id="nova-chat"]      { --s:1.28; --x:1%; --y:1%; }
 .index-sticker[data-id^="ip-ciji-"]     { --s:.85; }
 .index-sticker span {
   display: block;

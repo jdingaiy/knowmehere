@@ -10,13 +10,17 @@
   <link rel="stylesheet" href="css/pages.css" />
   <script>
     const theme = matchMedia('(prefers-color-scheme: dark)');
+    const narrow = matchMedia('(max-width: 720px)');
     function syncTheme() {
       let choice;
       try { choice = localStorage.getItem('sevnana.theme'); } catch {}
-      document.documentElement.classList.toggle('night', choice ? choice === 'night' : theme.matches);
+      document.documentElement.classList.toggle('night', (narrow.matches || !choice) ? theme.matches : choice === 'night');
     }
     syncTheme();
-    theme.addEventListener?.('change', syncTheme);
+    for (const query of [narrow, theme]) {
+      if (query.addEventListener) query.addEventListener('change', syncTheme);
+      else query.addListener?.(syncTheme);
+    }
   </script>
 </head>
 <body class="cv-page">

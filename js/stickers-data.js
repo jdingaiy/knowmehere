@@ -247,6 +247,7 @@ const STICKERS_DATA = [
   // ── STUDIO ─────────────────────────────────────
   {
     id: 'hci-studio',
+    hidden: true,
     feature: {
       subtitle: '随人群变化的折叠装置',
       description: '用计算机视觉识别人群密度，让折叠装置随着人群的聚集和散开改变形态，观察人与空间如何彼此影响。',

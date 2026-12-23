@@ -772,21 +772,19 @@ function defaultLayout(d, i) {
       : (iy * 2 - 1) * (CFG.viewYRange * 0.34);
     return { theta, y };
   }
-  // Interlock the prints, leaving the lettering and each tap area clear.
-  const authoredPositions = {
-    'kanshan':        { theta:  .19, y:  6.08 },
-    'shenghuoyin':    { theta: -.32, y:  5.02 },
-    'zhihu-circle-ai':{ theta:  .25, y:  3.66 },
-    'vibe-ppj':       { theta: -.32, y:  2.39 },
-    'ikea-aigc':      { theta:  .24, y:  1.14 },
-    'ikea-guide':     { theta: -.26, y:  -.36 },
-    'vibe-twelve':    { theta:  .33, y: -1.57 },
-    'hci-studio':     { theta: -.29, y: -2.78 },
-    'vibe-qz':        { theta:  .29, y: -4.03 },
-    'sixteen':        { theta: -.27, y: -5.18 },
-    'nova-chat':      { theta:  .24, y: -6.08 },
-  };
-  return authoredPositions[d?.id] || {
+  // Assign slots in the shared reading order, without leaving gaps for hidden projects.
+  const slots = [
+    { theta:  .19,  y:  6.08 },
+    { theta: -.32,  y:  4.92 },
+    { theta:  .36,  y:  3.31 },
+    { theta: -.255, y:  1.78 },
+    { theta:  .29,  y:   .19 },
+    { theta: -.32,  y: -1.43 },
+    { theta:  .27,  y: -3.01 },
+    { theta: -.26,  y: -4.54 },
+    { theta:  .24,  y: -6.08 },
+  ];
+  return slots[i] || {
     theta: i % 2 ? .23 : -.24,
     y: clamp(CFG.viewYRange - .45 - i*1.02, -CFG.viewYRange, CFG.viewYRange)
   };
@@ -1480,11 +1478,11 @@ export function resume() {
 
 /* ============ STORAGE / UTILS ============ */
 function savePos(id, theta, y) {
-  try { localStorage.setItem('skP10_' + id, JSON.stringify({ theta, y })); } catch (e) {}
+  try { localStorage.setItem('skP11_' + id, JSON.stringify({ theta, y })); } catch (e) {}
 }
 function loadPos(id) {
-  // Keep positions on the old ten-project pole saved separately.
-  try { const r = localStorage.getItem('skP10_' + id); return r ? JSON.parse(r) : null; } catch (e) { return null; }
+  // Earlier layouts have different neighbours and spacing. Leave their saved positions intact.
+  try { const r = localStorage.getItem('skP11_' + id); return r ? JSON.parse(r) : null; } catch (e) { return null; }
 }
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 function shortestAngleDelta(target, start) {

@@ -55,7 +55,6 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     'ikea-guide': '在宜家挑锅，问完区别就能找到货架。',
     'hci-studio': '人群聚拢又散开，头顶的装置随之开合。',
     'sixteen': '把今天的一点进步，贴进打卡日历。',
-    'nova-chat': '运营同学在一次对话里就能完成风险排查。',
     'ciji': '有些说不出口的小情绪，让刺吉替我说。',
     'tianjin': '把天津大爷跳水的精气神画进表情包。',
     'keaitianqi': '白天还在生气的小云，晚上就睡着了。',
@@ -166,7 +165,8 @@ function createStickerIndex({ projects, current, step, open, blocked, onChange, 
     buttons.push(...group.map(makeButton));
     updateFilters();
     loop.reset();
-    loop.align(target || (key === 'product' ? group[0].id : positions.get(category) || group[Math.floor(group.length / 2)].id));
+    const first = key === 'illustration' ? group[Math.floor(group.length / 2)] : group[0];
+    loop.align(target || (key === 'product' ? first.id : positions.get(category) || first.id));
     return true;
   }
   function setIllustrations(items) {

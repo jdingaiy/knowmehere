@@ -52,51 +52,12 @@ STICKERS_DATA.push(
     ix: 0.44, iy: 0.32, rot: -5,
     size: 'tiny',
   },
-  {
-    id: 'nova-chat',
-    feature: {
-      subtitle: '面向运营的风险排查助手',
-      description: '运营人员可以在同一段对话里发起搜索巡检、查看风险判断，再把分析结果整理成报告，减少跨平台切换。',
-    },
-    category: 'portfolio',
-    surface: 'wall',
-    name: '小红书风险感知平台',
-    subtitle: '0-1MVP',
-    organization: '小红书',
-    sticker: 'assets/stickers/nova-chat.PNG',
-    tags: ['B2B', 'Agent', '中台产品', '小红书'],
-    description: '将搜索巡检、风险研判及处置报告等核心运营能力解构为标准化 Skills，依托 Nova Chat 构建 7×24 风险运营专家 Agent，解决跨平台操作零散和技能沉淀难的痛点。',
-    role: 'UX 实习生（小红书）· 独立主导 MVP 设计',
-    period: '2026.03',
-    metrics: [
-      { value: '↓40%', label: '核心操作链路时长' },
-      { value: '↓30%', label: '员工上手培训时间' },
-    ],
-    demoType: null, demoUrl: null,
-    longImages: [
-      'assets/projects-webp/nova-chat/long/1.webp',
-      'assets/projects-webp/nova-chat/long/2.webp',
-      'assets/projects-webp/nova-chat/long/3.webp',
-      'assets/projects-webp/nova-chat/long/4.webp',
-      'assets/projects-webp/nova-chat/long/5.webp',
-      'assets/projects-webp/nova-chat/long/6.webp',
-      'assets/projects-webp/nova-chat/long/7.webp',
-      'assets/projects-webp/nova-chat/long/8.webp',
-      'assets/projects-webp/nova-chat/long/9.webp',
-    ],
-    longImageCaptions: [
-      { title: '把风险运营工作集中到 Agent 工作台', body: 'Nova Chat 面向风险运营，将风险发现、研判、处置和报告能力整合到统一工作台。目标是让运营人员在一个连续工作流中调用能力并跟进任务。' },
-      { title: '减少跨系统切换和信息整理', body: '现有流程横跨多个系统，查找信息、切换工具和整理材料挤压了风险判断与决策时间。项目从这些操作成本出发，重新组织运营工作入口。' },
-      { title: '用 Skills 沉淀专业任务能力', body: '既有业务能力被封装为任务型 Skills，再由统一对话入口承接运营工作。标准化封装便于用户按任务调用，也为后续复用和扩展建立基础。' },
-      { title: '帮助用户开始并续接任务', body: '欢迎页提供推荐任务和历史会话，帮助新用户快速开始，也支持回到未完成的工作。首页围绕任务启动和任务续接组织信息。' },
-      { title: '覆盖对话中的关键状态和产物', body: '对话流程呈现输入、加载和回答状态，并承接附件、事件链接与文档输出。状态反馈帮助用户了解系统进展，产物能力则让工作结果能继续使用。' },
-      { title: '在同一流程完成多类风险工作', body: '专项巡检、线索研判和协同处置等工作可以在同一对话流程中衔接。用户不必为每种任务重新寻找入口，Agent 根据具体目标调用对应能力。' },
-      { title: '将分析结果整理为结构化报告', body: '系统把风险数据和分析结果汇总为结构化报告，减少人工复制和排版。报告承接对话中的工作成果，便于后续沟通和决策。' },
-      { title: '让任务进度可创建、追踪和回看', body: '任务管理能力支持运营人员在对话中创建任务、追踪处理状态并回看历史进展。对话与任务状态结合，使持续性工作更容易管理。' },
-      { title: '围绕效率和体验设定验证方向', body: 'MVP 总结呈现处理时长、系统跳转次数和满意度等评估方向，并标明设计贡献。指标需要在真实使用中持续验证，才能判断工作台是否改善了运营效率。' },
-    ],
-    heroEmoji: '🛡️',
-    ix: 0.14, iy: 0.48, rot: 6,
-    size: 'small',
-  },
 );
+
+// Set one reading order after both data files load. Unranked projects
+// (including Vibe Coding) keep their relative order after the product work.
+{
+  const products = ['kanshan', 'ikea-aigc', 'ikea-guide', 'sixteen', 'zhihu-circle-ai'];
+  const ranks = new Map(products.map((id, index) => [id, index]));
+  STICKERS_DATA.sort((a,b) => (ranks.get(a.id) ?? products.length) - (ranks.get(b.id) ?? products.length));
+}

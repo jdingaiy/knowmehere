@@ -160,8 +160,7 @@ html.night .theme-toggle { --theme-feedback: rgb(255 255 255 / .16); }
   transition-duration:0s;
 }
 @media (max-width:720px) {
-  html.forest:has(.app-panel-works:not(.show-index) .board-page:not(.is-welcome)) .ui-topbar:not(.on-paper) .theme-toggle {
-    color: white;
-    --theme-feedback: rgb(255 255 255 / .2);
-  }
+  .ui-topbar .theme-toggle { display:none; }
+  .ui-topbar .tilt-toggle { right:max(calc(var(--header-left) - 8px), env(safe-area-inset-right,0px)); }
+  html.forest:has(.app-panel-works:not(.show-index) .board-page:not(.is-welcome)) .ui-topbar:not(.on-paper) .tilt-toggle { color:white; }
 }

@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -12,7 +12,11 @@ const lifeRevision = '57bb2fa6e569b20593445691b731fc86dfd924f8'
 mkdirSync(out, { recursive: true })
 for (const name of readdirSync(root)) {
   if (['assets', 'css', 'deck', 'js', 'tars'].includes(name) || /\.(html|pdf)$/i.test(name)) {
-    cpSync(join(root, name), join(out, name), { recursive: true })
+    cpSync(join(root, name), join(out, name), {
+      recursive: true,
+      // Omit retired project folders and standalone sticker images from the public build.
+      filter: source => !/^nova-chat(?:\.|$)/i.test(basename(source))
+    })
   }
 }
 
