@@ -10,7 +10,7 @@
   <link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/SarasaMonoSC-Regular.woff2" />
   <link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/SarasaMonoSC-SemiBold.woff2" />
   <link rel="stylesheet" href="css/global.css?v=20261223-illustrations" />
-  <link rel="stylesheet" href="css/board.css?v=20261223-side-hover" />
+  <link rel="stylesheet" href="css/board.css?v=20261223-stable-pole" />
   <link rel="stylesheet" href="css/pages.css?v=20261222-lamp" />
   <link rel="stylesheet" href="css/sticker-index.css?v=20261223-side-hover" />
   <link rel="stylesheet" href="css/grove.css?v=15" />
@@ -22,7 +22,7 @@
   <link rel="preload" as="fetch" crossorigin
         href="assets/ip-manifest.json" />
   <link rel="preload" as="fetch" crossorigin href="assets/ip-manifest-private.json" />
-  <link rel="modulepreload" href="js/room3d.js?v=20261223-folio" />
+  <link rel="modulepreload" href="js/room3d.js?v=20261223-stable-pole" />
   <link rel="preload" as="script" href="js/stickers-data.js?v=20261223-folio" />
   <link rel="preload" as="image" href="assets/feature/kanshan.webp" />
 
@@ -1279,12 +1279,10 @@
     function updateFeaturePreview(project) {
       previewProject = project;
       const demo = !!inlineDemoUrl(project);
-      const wasDemo = featureBoard.classList.contains('has-inline-demo');
       featureBoard.classList.toggle('has-inline-demo', demo);
       featureCopy.classList.toggle('has-cover', !!project.feature?.cover);
       featurePreview.hidden = demo;
       featureDemo.hidden = !demo;
-      if (demo !== wasDemo) window.dispatchEvent(new CustomEvent('room:reframe'));
       syncInlineDemo();
       const pages = featurePages(project);
       const label = '查看' + featureTitle.textContent + '详情';
@@ -1911,7 +1909,7 @@
 
   <!-- 3D room (module) -->
   <script type="module" onerror="window.__showRoomFallback?.()">
-    import { initRoom, addStickers, finishStickerRegistration, focusProject, pause, resume, playReveal, playCoverExit, atPoleStart, captureIndexPose, panPole, rotatePole, getOrbit, isPoleBusy } from './js/room3d.js?v=20261223-folio';
+    import { initRoom, addStickers, finishStickerRegistration, focusProject, pause, resume, playReveal, playCoverExit, atPoleStart, captureIndexPose, panPole, rotatePole, getOrbit, isPoleBusy } from './js/room3d.js?v=20261223-stable-pole';
     import { createIndexPeel, stickerForgeModule } from './js/sticker-peel.js?v=20261222-unified';
     window.__portfolioAssets = Promise.allSettled([window.__portfolioAssets, stickerForgeModule()]);
     stickerIndex.setPeel(createIndexPeel);

@@ -17,10 +17,6 @@
   );
 }
 
-.board-page.has-inline-demo {
-  --pole-left: clamp(44.375vw, 217px + 351 * var(--fluid-unit), 53.9801vw);
-}
-
 /* Original two-second logo motion, sampled at 32 frames per second. */
 .room-loader {
   position:fixed;
@@ -224,7 +220,6 @@
 }
 .has-inline-demo .feature-copy {
   top:calc(var(--topbar-height) + 48px);
-  width:min(32rem, var(--pole-left) - 2 * var(--inset) + 4px - 4 * var(--fluid-unit));
 }
 .feature-copy header, .feature-summary {
   display:flex;

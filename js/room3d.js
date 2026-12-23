@@ -523,25 +523,9 @@ function updateFeather(remaining) {
   feather.style.setProperty('--edge-progress', String(next));
   featherProgress = next;
 }
-// Demo and product columns have different widths on phones. Slide the
-// projection itself so raycasts, the lamp and the index keep the same pose.
-let reframe = null;
-function projectPole(w, h, focal, offset) {
-  rightSlope = (w * .475 + offset) / focal;
-  framing++;
-  camera.setViewOffset(w, h, offset, 0, w, h);
-}
-function stepReframe(now) {
-  if (!reframe) return;
-  const {w,h,focal,from,to,start} = reframe;
-  const t = reducedMotion() ? 1 : smooth01((now - start) / 200);
-  projectPole(w, h, focal, from + (to - from) * t);
-  if (t === 1) reframe = null;
-}
 
-// Match the artwork scale of the reference print. Keep its width responsive while limiting the empty metal before/after the stack.
-// The camera always moves linearly, including between two project captions.
-function framePole(w, h, animateShift = false) {
+// Only viewport changes affect the projection. All previews share one pole.
+function framePole(w, h) {
   narrowYaw = clamp((650 - w) * .32 / 248, 0, .38);
   const bounds = container.getBoundingClientRect();
   const frame = container.querySelector('.pole-frame').getBoundingClientRect();
@@ -551,11 +535,10 @@ function framePole(w, h, animateShift = false) {
   cameraTravel = 1 - Math.min(.44, h*.36 / (2*CFG.viewYRange*pxPerUnit));
   cameraTravel = Math.max(cameraTravel, (CLAMP_Y + .49 - .476*h/pxPerUnit) / CFG.viewYRange);
   camera.fov = 2 * Math.atan(h / (2*focal)) * 180 / Math.PI;
-  const to = w / 2 - cx;
-  const from = camera.view?.offsetX ?? to;
-  reframe = animateShift && !isPaused && !reducedMotion() && Math.abs(to - from) > .1
-    ? {w,h,focal,from,to,start:performance.now()} : null;
-  if (!reframe) projectPole(w, h, focal, to);
+  const offset = w / 2 - cx;
+  rightSlope = (w * .475 + offset) / focal;
+  framing++;
+  camera.setViewOffset(w, h, offset, 0, w, h);
 }
 
 function baseCam() {
@@ -958,11 +941,6 @@ function bindEvents() {
     if (document.hidden && (dragging || rotating)) onUp({}, true);
   });
   window.addEventListener('resize', onResize);
-  window.addEventListener('room:reframe', () => {
-    if (container.classList?.contains('is-print')) return;
-    const w = container.clientWidth, h = container.clientHeight;
-    if (w && h) framePole(w, h, true);
-  });
   el.addEventListener('pointerleave', () => { hoveredSticker = null; });
   // The page owns wheel navigation across the pole and the index.
 }
@@ -1487,7 +1465,6 @@ function animate() {
   stepAppears();
   stepDragFollow();
   syncFeature(now);
-  stepReframe(now);
   stepFocus(now);
   updateLight(now);
   baseCam();
